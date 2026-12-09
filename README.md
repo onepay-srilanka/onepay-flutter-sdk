@@ -1,144 +1,196 @@
-`ipg_flutter` is a Flutter plugin that allows merchants registered with **Spemai (Pvt) Ltd** to securely save their customers’ card details and retrieve them later for fast and secure payments.
+# onepay_ipg
+
+A ready-made payment sheet for Flutter apps using **Onepay Internet Payment
+Gateway Sri Lanka**. One call opens a bottom sheet that takes the customer from
+choosing a payment method to a receipt, on Android and iOS.
 
 ## Features
 
-- Securely save customer card details
-- Retrieve saved cards 
-- Perform card-based payments with previously saved cards
-- Three powerful callback handlers:
-    - `addCardEventCallback` – card addition status
-    - `getCustomersEventCallback` – returns saved cards
-    - `customerPaymentEventCallback` – returns payment results
+- **Cards**: built-in card form with brand detection, or the gateway's hosted
+  card page, depending on what is enabled for your merchant account.
+- **3-D Secure**: the bank's verification page opens inside the sheet.
+- **Wallets**: FriMi and Qplus, approved in the customer's wallet app.
+- **Card discounts**: eligible bank offers are shown and applied automatically.
+- **Verified results**: the outcome is always confirmed with Onepay, never
+  taken from a page redirect.
+- **Light and dark mode**, customisable colours and a bundled font.
+- **Offline testing** with a fake client for demos and widget tests.
 
+## Requirements
 
-## Getting started
+| Platform | Minimum |
+| --- | --- |
+| Flutter | 3.3 (Dart 3.7) |
+| Android | API 23 |
+| iOS | 12.0 |
 
-Add the dependency in your `pubspec.yaml`:
+You also need a merchant **app id**, **app token** and **hash salt** from
+Onepay.
+
+## Installation
+
 ```yaml
 dependencies:
-  ipg_flutter: ^1.1.3
+  onepay_ipg: ^1.0.0
 ```
 
-## Usage
+No extra platform setup is needed. The plugin declares the `INTERNET`
+permission on Android.
+
+## Quick start
 
 ```dart
-var ipg = Ipg.init(
-appToken: 'your_token',
-appId: 'your_app_id',
-firstName: 'John',
-lastName: 'Doe',
-email: 'john.doe@sample.com',
-phoneNumber: '0000000000',
+import 'package:onepay_ipg/onepay_ipg.dart';
+
+final result = await OnepayIpg.pay(
+  context,
+  request: const PaymentRequest(
+    merchantName: 'My Store',
+    orderId: 'ORDER-0000123',
+    amountMinor: 202010, // LKR 2,020.10
+    customer: CustomerInfo(
+      firstName: 'John',
+      lastName: 'Doe',
+      phone: '+94771234567',
+      email: 'john@example.com',
+    ),
+  ),
+  config: OnepayConfig(
+    environment: OnepayEnvironment.sandbox, // .production for live payments
+    appId: const String.fromEnvironment('ONEPAY_APP_ID'),
+    appToken: const String.fromEnvironment('ONEPAY_APP_TOKEN'),
+    hashSalt: const String.fromEnvironment('ONEPAY_HASH_SALT'),
+  ),
 );
 
-// Start card addition flow
-ipg.addNewCard(context);
-
-// Callback when card add flow completes
-ipg.addCardEventCallback = (status, errorMessage) {
-print("Adding card result: $status - $errorMessage");
-};
-
-// Retrieve customer list (saved cards)
-ipg.getCustomers();
-
-// Callback when customers are retrieved
-ipg.getCustomersEventCallback = (customerList, errorMessage) {
-print("Customers: $customerList");
-};
-
-// Make customer payment
-// Valid Currency codes: LKR, USD
-ipg.makeCustomerPayment(amount, currencyCode, customerCardToken);
-
-// Listen to payment status
-ipg.customerPaymentEventCallback = (status, errorMessage ) {
-print("Payment Status: $status - $errorMessage");
-};
-```
----
-## Android Setup
-
-Since this package communicates with the internet, make sure you have added the following permission in your **`AndroidManifest.xml`** file:
-
-```xml
-<uses-permission android:name="android.permission.INTERNET" />
-```
----
-## 📦 Example
-
-Clone the repo and run the example:
-
-```bash
-cd example
-flutter create
-flutter run
+switch (result) {
+  case PaymentSuccess(:final reference, :final receipt):
+    // Paid. Confirm the order on your backend.
+  case PaymentFailure(:final code, :final message):
+    // Declined, failed or not confirmed.
+  case PaymentCancelled():
+    // The customer closed the sheet before paying.
+}
 ```
 
-You can also view the code in the [`example/`](example) folder.
+`OnepayIpg.pay` completes when the customer closes the sheet.
 
----
+> **Keep your credentials out of source control.** Pass them at build time
+> (for example with `--dart-define-from-file`) and always confirm payments on
+> your own backend before fulfilling an order.
 
-## 🧩 API Reference
+## Payment request
 
-| Method                                                             | Description                                |
-|--------------------------------------------------------------------|--------------------------------------------|
-| `Ipg.init(...)`                                                    | Initializes the IPG with merchant/user     |
-| `ipg.addNewCard(context)`                                          | Launches secure add-card flow              |
-| `ipg.makeCustomerPayment(amount, currencyCode, customerCardToken)` | Make Customer payment using tokenized card |
-| `ipg.getCustomers()`                                               | Fetches list of saved customer cards       |
-| `addCardEventCallback`                                             | Callback for add card result               |
-| `getCustomersEventCallback`                                        | Callback for saved customers               |
-| `paymentStatusCallback`                                            | Callback for payment completion status     |
+### Amounts
 
----
-## ⚠️ Special Instruction
+`amountMinor` is an integer in the currency's minor unit (the amount × 100):
 
-> Make sure to **use the same `environment appId`** (dev, staging, or production) when adding cards and when making payments.
+| Amount | `amountMinor` |
+| --- | --- |
+| LKR 2,020.10 | `202010` |
+| LKR 2,020.00 | `202000` |
+| LKR 100.50 | `10050` |
 
-For example, if you use your **development `app_id`** when calling:
+If your price is a `double`, use `PaymentRequest.fromDouble`, which converts
+and rounds safely:
 
 ```dart
-var ipg = Ipg.init(
-appToken: 'your_token',
-appId: 'your_app_id',
-);
-ipg.addNewCard(context);
+PaymentRequest.fromDouble(
+  merchantName: 'My Store',
+  orderId: 'ORDER-0000123',
+  amount: 2020.10, // amountMinor 202010
+  customer: customer,
+)
 ```
 
-then you **must** also use the same **environment `app_id` with `customer_token`** when calling:
+Two-decimal currencies such as LKR are supported.
+
+### Validation rules
+
+| Field | Rule |
+| --- | --- |
+| `currency` | `LKR`, `USD`, `AUD`, `JPY`, `EUR`, `GBP`, `SGD`, `INR`, `CAD` or `CHF` |
+| `amountMinor` | LKR 100.00 minimum (1.00 for other currencies), 99,999,999.99 maximum |
+| `orderId` | 10 to 21 characters |
+| `customer` | first name, last name and phone required; valid email |
+
+Invalid requests fail an `assert` in debug builds and are rejected again before
+any network call in release builds; the customer sees a "contact the merchant"
+message and `pay` returns `PaymentCancelled`. Call `request.validate()` to get
+the list of problems yourself, for example in a test.
+
+## Payment result
+
+| Result | Meaning | Useful fields |
+| --- | --- | --- |
+| `PaymentSuccess` | Payment confirmed by Onepay | `reference`, `receipt` |
+| `PaymentFailure` | Declined, failed or not confirmed | `code`, `title`, `message` |
+| `PaymentCancelled` | Closed before paying | — |
+
+- `reference` is Onepay's payment reference (also in `receipt.reference`).
+- `receipt.amountMinor` is the amount paid; `receipt.discountMinor` is the
+  discount applied (0 if none).
+- `PaymentFailure.code` is a stable category such as `rejected_by_bank`. Branch
+  on the result type and `code`, not on message text.
+- `code == 'unconfirmed'` means Onepay had not confirmed the payment in time
+  (for example a wallet request still open). **Check your backend before
+  asking the customer to pay again.**
+
+## Configuration
+
+All options are on `OnepayConfig`:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `environment` | `sandbox` | `OnepayEnvironment.sandbox` or `.production` |
+| `appId`, `appToken`, `hashSalt` | — | Merchant credentials from Onepay |
+| `themeMode` | `system` | Light, dark or follow the app |
+| `tokens` | built-in | `OnepayTokens` to override colours |
+| `walletApprovalTimeout` | 2 minutes | Time the customer has to approve in the wallet app |
+| `successAutoCloseDelay` | 4 seconds | Closes the success screen; `null` keeps it open |
+| `failureAutoCloseDelay` | 6 seconds | Closes the failure screen; `null` keeps it open |
+| `debugLogs` | debug builds | Logs requests and responses with secrets redacted |
+| `client` | HTTP client | Replace the backend, e.g. with `FakeOnepayClient` |
+
+## Payment methods
+
+The sheet only shows the methods Onepay has enabled for your merchant account:
+
+- **Debit or credit card**: Visa, Mastercard and other supported cards. Card
+  details are encrypted on the device; the plain card number never leaves the
+  app or appears in logs.
+- **FriMi and Qplus**: the customer enters their registered mobile number and
+  approves the payment in the wallet app.
+- **Card discounts**: when the merchant is eligible, bank offers appear on the
+  card option. The full-price card payment is always available, and totals
+  always come from Onepay.
+
+## Testing
+
+Use `OnepayEnvironment.sandbox` with your sandbox credentials while
+integrating. To run the whole flow without a network connection, for demos or
+widget tests, use the fake client:
 
 ```dart
-ipg.makeCustomerPayment(amount, currencyCode, customerCardToken);
+OnepayConfig(client: FakeOnepayClient());
+OnepayConfig(client: FakeOnepayClient(cardDiscounts: true)); // with offers
 ```
----
 
-If you instead use a different environment (e.g., dev `app_id` to add card, then prod `app_id` to pay), Spemai backend will **reject the request** because the card was added under a different environment.---
-## ❓ FAQ
+## Limitations
 
-### Is this plugin secure?
+- FriMi and Qplus are available in production only.
+- Google Pay (Android) is planned and disabled in this release.
+- Apple Pay is not supported.
 
-Yes, it uses encrypted communication and secure storage through Spemai's backend.
+## Example
 
-### Can any app use this?
+A runnable demo app is in [`example/`](example/).
 
-Only merchants registered with Spemai (Pvt) Ltd can use this plugin via provided credentials.
+## Support
 
-### Which platforms are supported?
+For merchant accounts, credentials and payment queries, contact Onepay.
 
-- ✅ Android
-- ✅ iOS
-- ❌ Web (planned)
+## License
 
-## 📄 License
-
-[MIT License](LICENSE)
-
----
-
-## 🔗 Links
-
-- [Homepage](https://github.com/onepay-srilanka/onepay-flutter-sdk)
-- [Repository](https://github.com/onepay-srilanka/onepay-flutter-sdk)
-- [Issue Tracker](https://github.com/onepay-srilanka/onepay-flutter-sdk/issues)
-- [Documentation](https://github.com/onepay-srilanka/onepay-flutter-sdk#readme)
+Released under the [MIT License](LICENSE). The bundled Hanken Grotesk font is
+licensed under the [SIL Open Font License 1.1](assets/fonts/OFL.txt).

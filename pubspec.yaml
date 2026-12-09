@@ -1,40 +1,60 @@
-name: ipg_flutter
-description: "Flutter version of Onepay internet payment gateway"
-version: 1.1.3
-homepage: https://github.com/onepay-srilanka/onepay-flutter-sdk
+name: onepay_ipg
+description: "Flutter payment sheet for Onepay Internet Payment Gateway Sri Lanka. Accept card, 3-D Secure and wallet payments on Android and iOS."
+version: 1.0.0
+homepage: https://www.onepay.lk
+repository: https://github.com/onepay-srilanka/onepay-flutter-sdk
+issue_tracker: https://github.com/onepay-srilanka/onepay-flutter-sdk/issues
+topics:
+  - payments
+  - payment-gateway
+  - sri-lanka
+  - checkout
+  - ipg
 
 environment:
   sdk: ^3.7.2
-  flutter: ">=1.17.0"
+  flutter: '>=3.3.0'
 
 dependencies:
   flutter:
     sdk: flutter
+  clock: ^1.1.1
+  crypto: ^3.0.6
+  flutter_svg: ^2.2.2
+  http: ^1.2.2
+  url_launcher: ^6.3.2
   webview_flutter: ^4.13.0
-  http: ^1.3.0
-  basic_utils: ^5.6.1
-  pointycastle: ^3.7.3
-  convert: ^3.1.1
-  device_info_plus: ^10.0.0
+  pointycastle: ^4.0.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: 5.0.0
+  flutter_lints: ^5.0.0
+  pigeon: ^26.1.0
+  mocktail: ^1.0.5
+  fake_async: ^1.3.2
 
+# For information on the generic Dart part of this file, see the
+# following page: https://dart.dev/tools/pub/pubspec
+
+# The following section is specific to Flutter packages.
 flutter:
-    assets:
-      - lib/resources/media/ic-shield-check.png
-      - lib/resources/media/ic-amex.png
-      - lib/resources/media/ic-visa.png
-      - lib/resources/media/ic-master-card.png
-fonts:
-  - family: Inter
-    fonts:
-      - asset: resources/fonts/Inter-Regular.ttf
-        weight: 400
-      - asset: resources/fonts/Inter-Medium.ttf
-        weight: 500
-      - asset: resources/fonts/Inter-Bold.ttf
-        weight: 700
+  plugin:
+    platforms:
+      android:
+        package: lk.onepay.onepay_ipg
+        pluginClass: OnepayIpgPlugin
+      ios:
+        pluginClass: OnepayIpgPlugin
 
+  assets:
+    - assets/images/wallets/
+    - assets/images/cards/
+    - assets/images/pay/
+
+  # Hanken Grotesk (SIL OFL 1.1, see assets/fonts/OFL.txt). One variable font
+  # file serves every weight; weights are applied through the wght axis.
+  fonts:
+    - family: HankenGrotesk
+      fonts:
+        - asset: assets/fonts/HankenGrotesk-Variable.ttf

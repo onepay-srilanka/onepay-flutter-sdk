@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="lk.onepay.onepay_ipg">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application>
+    <!-- Required by the Google Pay API; merged into the host app. -->
+    <meta-data
+      android:name="com.google.android.gms.wallet.api.enabled"
+      android:value="true" />
+  </application>
+</manifest>

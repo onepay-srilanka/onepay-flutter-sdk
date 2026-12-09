@@ -1,27 +1,32 @@
----
+# Changelog
 
-### 📄 `CHANGELOG.md`
+All notable changes to this project are documented in this file.
 
-```markdown
-## [1.0.0] - 2025-07-02
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-- Initial release of `ipg_flutter`
-- IPG initialization with merchant credentials
-- Add card and retrieve saved cards
-- Callback support for card addition, customer fetch, and payments
+## 1.0.0 - 2026-12-08
 
-## [1.1.0] - 2025-07-25
+Initial release.
 
-- Payment support for saved customers
+### Added
 
-## [1.1.1] - 2025-08-20
+- `OnepayIpg.pay`: a payment sheet from payment method to receipt, for
+  Android and iOS.
+- Card payments with a built-in card form (brand detection, on-device
+  encryption) or the gateway's hosted card page.
+- 3-D Secure verification inside the sheet.
+- FriMi and Qplus wallet payments.
+- Card discounts for eligible merchants.
+- Payment results verified with Onepay: `PaymentSuccess`, `PaymentFailure`
+  (with `code`) and `PaymentCancelled`.
+- `PaymentRequest.validate()` and `PaymentRequest.fromDouble`.
+- Sandbox and production environments.
+- Light and dark themes, customisable with `OnepayTokens`.
+- `FakeOnepayClient` for offline demos and tests.
 
-- Performance improvement
+### Known limitations
 
-## [1.1.2] - 2025-08-29
-
-- Performance improvement and enhancement
-
-## [1.1.3] - 2025-09-01
-
-- Add missing Android instrction to Readme.md
+- Google Pay (Android) is included but disabled until production approval.
+- Apple Pay is not supported.
+- FriMi and Qplus are available in production only.
