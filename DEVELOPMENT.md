@@ -26,8 +26,15 @@ Run the demo against the Onepay sandbox:
 
 ```bash
 cd example && flutter run --dart-define=ONEPAY_APP_ID=... \
-  --dart-define=ONEPAY_APP_TOKEN=... --dart-define=ONEPAY_HASH_SALT=...
+  --dart-define=ONEPAY_APP_TOKEN=... --dart-define=ONEPAY_CHECKOUT_HASH=... \
+  --dart-define=ONEPAY_IDENTITY_HASH=...
 ```
+
+The app never holds the hash salt. The two hashes are made from it outside the
+app, as merchants do (see [docs/merchant-hashes.md](docs/merchant-hashes.md)).
+The demo amount is fixed at LKR 100.00, so one checkout hash serves every
+payment; the identity hash is for the platform and bundle id / package name you
+run on, which must be registered for the sandbox app.
 
 Live Google Pay testing is described under [Google Pay](#testing-google-pay-live-android).
 
@@ -41,6 +48,7 @@ Live Google Pay testing is described under [Google Pay](#testing-google-pay-live
 | `lib/src/ui` | Sheet shell, screens and widgets |
 | `lib/src/theme` | `OnepayTokens` (`ThemeExtension`, light/dark) and `OnepayMotion` |
 | `lib/src/features.dart` | Release feature flags (`OnepayFeatures`) |
+| `docs/` | Merchant-facing guide to the two hashes (`merchant-hashes.md`); published with the package and linked from the README |
 | `pigeons/` | Pigeon schema for the native bridge |
 | `android/`, `ios/` | Google Pay (Android); Apple Pay is a stub on iOS |
 | `example/` | Demo app |
@@ -55,24 +63,54 @@ it in `OnepayHttpClient` paths, and keep it when changing a host.
 
 | Base URL | Ends with | Endpoints |
 | --- | --- | --- |
-| `checkoutBaseUrl` | `/v3` | `/checkout/link/`, `/transaction/status/` |
-| `merchantBaseUrl` | `/v3/gateway` | `/sdk/verify/`, `/transaction/discount/{banks,apply,reset}/` |
-| `cardProviderBaseUrl` | `/api` | `/redirect/` (PAYCORP hosted page) |
-| `mpgsBaseUrl` | `/api/v3` | `/mpgs/redirect/`, `/mpgs/google-pay/` |
+| `checkoutBaseUrl` | `/v3` | `/checkout/sdk/`, `/transaction/status/` (api-manager) |
+| `merchantBaseUrl` | `/v3/gateway` | `/sdk/verify/`, `/transaction/discount/{banks,apply,reset}/` (onepay_merchant_new) |
+| `sdkBaseUrl` | `/api/v1/sdk` | `/card/hosted-page/`, `/card/charge/`, `/google-pay/`, `/wallet/{frimi,qplus}/` (plugin-be) |
+
+plugin-be relays the payment calls to the card, MPGS, FriMi and Qplus services
+unchanged; the plugin no longer knows their addresses.
 
 ### Checkout and verify
 
-1. **Create checkout**: `POST /v3/checkout/link/`. `orderId` is sent as
-   `reference`. The `hash` field is SHA-256 of
-   `app_id + currency + str(amount) + hashSalt`. `PaymentRequest.validate()`
-   runs first, so an invalid request never reaches the network. HTTP 400 (or a
+1. **Create checkout**: `POST /v3/checkout/sdk/` with the app token. Same body
+   as `/checkout/link/` (`orderId` is sent as `reference`) plus `sdk_identity`.
+   Both `hash` and `sdk_identity` are made by the merchant's server with the
+   app's hash salt and handed to the app; the plugin only forwards them (it
+   never holds the salt). `hash` is SHA-256 of
+   `app_id + currency + str(amount) + hash_salt`, sent last. `sdk_identity` is
+   `HMAC-SHA256(hash_salt, "onepay-sdk-id|<platform>|<identifier>")` as
+   lowercase hex, so neither the package name nor the platform is ever sent
+   (`docs/merchant-hashes.md` is the merchant-facing description, with test
+   vectors that api-manager's tests assert too). api-manager recomputes it for
+   each active identifier of the app (`ipg_app_sdk_identifier`, managed by
+   Onepay admins at `/v3/developer/ipg-app/sdk-identifiers/` in
+   onepay_merchant_new) and answers 403 when none matches; the plugin maps that
+   to `OnepayApiErrorKind.configuration`. The answer adds `client_secret` and
+   `client_secret_expires_in`. `PaymentRequest.validate()` and `validateHash()`
+   run first, so an invalid request never reaches the network. HTTP 400 (or a
    body `status` of 400) maps to `OnepayApiErrorKind.configuration`.
-2. **Verify**: `POST /v3/gateway/sdk/verify/` with the app id and token, while
+2. **Verify**: `POST /v3/gateway/sdk/verify/` with the client secret, while
    the sheet shows a skeleton. The response is stored raw on
    `PaymentController.paymentOptions`. It is served by `SdkVerifyView` in
    `onepay_merchant_new`, which only answers for the app's own transactions,
    leaves out merchant secrets and is rate limited per IP and per app (429,
    shown as "try again shortly").
+
+### Client secret and session
+
+Every call to `/sdk/verify/` and plugin-be sends
+`Authorization: Bearer <client_secret>` and
+`X-Onepay-Sdk-Identifier: <identity hash>`. The secret is an HMAC-signed token
+(`ocs_…`) naming the transaction, app, order reference and identity hash (its
+`pkg` claim); both services reject it when it is expired, forged, or sent with
+another identity hash. The same `SDK_CLIENT_SECRET_KEY` must be set in api-manager,
+onepay_merchant_new and plugin-be.
+
+`PaymentController` times the session from `client_secret_expires_in` minus a
+15 s margin: it shows the warning for the last 60 s and then closes the sheet
+with `PaymentFailure.code == 'session_expired'`, unless a payment is under way
+(it then closes when the customer would start another one). Status and
+discount calls don't use the secret yet.
 
 `/verify/{txId}/` with its shared `X-API-Key` is for Onepay's own web gateway.
 **Never ship that key in this package.**
@@ -95,8 +133,8 @@ to the lists in `payment_methods.dart` or give a `WalletProvider` a
 ### Own card form (MASTERCARD / NTB-AMEX)
 
 - Card details are encrypted on the device with RSA-OAEP SHA-1 (what the Go
-  service `mpgs-go` decrypts), base64 encoded, and posted to
-  `/api/v3/mpgs/redirect/` with `provider_id` (the `provider_keys` id of the
+  service `mpgs-go` decrypts), base64 encoded, and posted to plugin-be
+  `/card/charge/` (relayed to `/api/v3/mpgs/redirect/`) with `provider_id` (the `provider_keys` id of the
   gateway). The name on the card is required.
 - Visa and Mastercard go to `MASTERCARD`; every other card goes to `NTB-AMEX`.
   A card whose gateway the merchant doesn't have is refused before sending.
@@ -117,9 +155,10 @@ was taken.
 
 ### Hosted card page (PAYCORP)
 
-`POST {"onepay_transaction_id": ...}` to `/api/redirect/` on the Bancstac host
-of the environment and load the returned `paymentPageUrl` (https only). The
-service gives up after 60 s, so the client waits 65 s. After 8 s the sheet
+`POST {}` to plugin-be `/card/hosted-page/` (it adds the transaction and relays
+to Bancstac `/api/redirect/`) and load the returned `paymentPageUrl` (https
+only). The service gives up after 60 s and plugin-be after 62 s, so the client
+waits 70 s. After 8 s the sheet
 shows a "slow" hint with **Cancel**. HTTP 408 and 504 map to
 `OnepayApiErrorKind.timeout`. PAYCORP checkouts have no discounts.
 
@@ -189,7 +228,8 @@ Set `OnepayFeatures.googlePay` to `true` first, and don't release that change.
 
 You need:
 
-- A **live** Onepay app (id, token, hash salt) with a `GPAY-LKR` provider.
+- A **live** Onepay app (id, token, hash salt) with a `GPAY-LKR` provider. The
+  hash salt only makes the two hashes below; it never goes into the build.
 - Google's production approval for the example app in the merchant's
   [Google Pay & Wallet Console](https://pay.google.com/business/console). The
   console lists apps published on Google Play under the same Google account.
@@ -202,9 +242,12 @@ Steps, from `example/`:
    `android/key.properties`, and prints the key's fingerprints. Back up the
    keystore and password; never commit either file.
 2. Create `live.json` (git-ignored) with `ONEPAY_ENV` (`production`),
-   `ONEPAY_APP_ID`, `ONEPAY_APP_TOKEN`, `ONEPAY_HASH_SALT` and
-   `GOOGLE_PAY_MERCHANT_ID`. The values are compiled into the app, so share the
-   build only with trusted testers and never on a public track.
+   `ONEPAY_APP_ID`, `ONEPAY_APP_TOKEN`, `ONEPAY_CHECKOUT_HASH` (of LKR 100.00),
+   `ONEPAY_IDENTITY_HASH` (of the example's registered package name) and
+   `GOOGLE_PAY_MERCHANT_ID`. Make both hashes with
+   [docs/merchant-hashes.md](docs/merchant-hashes.md). The values are compiled
+   into the app, so share the build only with trusted testers and never on a
+   public track.
 3. Build for Google Play with
    `flutter build appbundle --release --dart-define-from-file=live.json`, or
    install on a phone with

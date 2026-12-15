@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:onepay_ipg/onepay_ipg.dart';
+
+/// Opaque values the merchant's server made; the plugin forwards them as
+/// given, so any 64 hex characters will do here.
+const _checkoutHash =
+    '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef';
+const _identityHash =
+    'fedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321';
 
 const _request = PaymentRequest(
   merchantName: 'OneTicket.lk',
@@ -19,11 +25,14 @@ const _request = PaymentRequest(
     phone: '+94771234567',
     email: 'onepay@spemai.com',
   ),
+  checkoutHash: _checkoutHash,
 );
 
 const _created =
     '{"status":200,"message":"ok","data":{"ipg_transaction_id":"SN5H1",'
-    '"amount":{"gross_amount":100},"gateway":{"redirect_url":"https://x"}}}';
+    '"amount":{"gross_amount":100},"gateway":{"redirect_url":"https://x"},'
+    '"client_secret":"ocs_NEW","client_secret_expires_at":1900000000,'
+    '"client_secret_expires_in":1800}}';
 
 const _verified = '''
 {"status":200,"message":"Transaction Verify Successfully","data":{
@@ -37,14 +46,25 @@ const _verified = '''
   {"id":5,"key":"KOKOPAY","merchant_identifier":"KOKOPAY"},
   {"id":6,"key":"GPAY-LKR","merchant_identifier":"GPAY-MPGS-LKR-NON-EMERGING"}]}}''';
 
+const _tx = CheckoutTransaction(
+  ipgTransactionId: 'SN5H1',
+  clientSecret: 'ocs_TEST',
+  identityHash: _identityHash,
+);
+
 OnepayHttpClient _client(
   MockClient mock, {
   OnepayEnvironment env = OnepayEnvironment.sandbox,
 }) => OnepayHttpClient(
   environment: env,
+  // TODO(release): drop once the live SDK service address is set.
+  sdkBaseUrlOverride:
+      env == OnepayEnvironment.production
+          ? 'https://sdk.test/api/v1/sdk'
+          : null,
   appId: 'APP1',
   appToken: 'TOKEN1',
-  hashSalt: 'SALT1',
+  identityHash: _identityHash,
   httpClient: mock,
 );
 
@@ -58,47 +78,187 @@ Future<OnepayApiErrorKind> _kindOf(Future<Object?> f) async {
 }
 
 void main() {
-  group('createTransaction', () {
-    test(
-      'posts the body with its hash to the sandbox host and returns the id',
-      () async {
-        late http.Request seen;
-        final client = _client(
-          MockClient((r) async {
-            seen = r;
-            return http.Response(_created, 200);
-          }),
-        );
+  group('startTransaction', () {
+    test('posts the body with the merchant\'s two hashes, and returns the '
+        'transaction with its client secret', () async {
+      late http.Request seen;
+      final client = _client(
+        MockClient((r) async {
+          seen = r;
+          return http.Response(_created, 200);
+        }),
+      );
 
-        final tx = await client.createTransaction(request: _request);
+      final tx = await client.startTransaction(request: _request);
 
-        expect(tx.ipgTransactionId, 'SN5H1');
-        expect(seen.method, 'POST');
-        expect(seen.url.host, 'onepay-api-manager-uat.onepayapi.lk');
-        expect(seen.url.path, '/v3/checkout/link/');
-        expect(seen.headers['Authorization'], 'TOKEN1');
-        expect(seen.headers['Content-Type'], startsWith('application/json'));
-        final body = jsonDecode(seen.body) as Map<String, Object?>;
-        final hash = body.remove('hash');
-        expect(body, {
-          'currency': 'LKR',
-          'amount': 100.0,
-          'app_id': 'APP1',
-          'reference': 'OT-88213456',
-          'customer_first_name': 'Johe',
-          'customer_last_name': 'Dohe',
-          'customer_phone_number': '+94771234567',
-          'customer_email': 'onepay@spemai.com',
-          'transaction_redirect_url': 'https://developer.onepay.lk/',
-        });
-        expect(seen.url.queryParameters, isEmpty);
-        expect(
-          hash,
-          sha256.convert(utf8.encode('APP1LKR100.00SALT1')).toString(),
+      expect(tx.ipgTransactionId, 'SN5H1');
+      expect(tx.clientSecret, 'ocs_NEW');
+      expect(tx.identityHash, _identityHash);
+      expect(tx.sessionLifetime, const Duration(minutes: 30));
+      expect(tx.toString(), isNot(contains('ocs_NEW')));
+      expect(seen.method, 'POST');
+      expect(seen.url.host, 'onepay-api-manager-uat.onepayapi.lk');
+      expect(seen.url.path, '/v3/checkout/sdk/');
+      expect(seen.headers['Authorization'], 'TOKEN1');
+      expect(seen.headers['Content-Type'], startsWith('application/json'));
+      final body = jsonDecode(seen.body) as Map<String, Object?>;
+      // The hash is the last field, as before.
+      expect(body.keys.last, 'hash');
+      final hash = body.remove('hash');
+      expect(body, {
+        'currency': 'LKR',
+        'amount': 100.0,
+        'app_id': 'APP1',
+        'reference': 'OT-88213456',
+        'customer_first_name': 'Johe',
+        'customer_last_name': 'Dohe',
+        'customer_phone_number': '+94771234567',
+        'customer_email': 'onepay@spemai.com',
+        'transaction_redirect_url': 'https://developer.onepay.lk/',
+        // Neither the package name nor the platform is sent.
+        'sdk_identity': _identityHash,
+      });
+      expect(seen.url.queryParameters, isEmpty);
+      // Made on the merchant's server and forwarded unchanged.
+      expect(hash, _checkoutHash);
+    });
+
+    test('an unregistered app identity is a configuration error', () async {
+      final logs = <String>[];
+      final original = debugPrint;
+      debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
+      addTearDown(() => debugPrint = original);
+      final client = OnepayHttpClient(
+        environment: OnepayEnvironment.sandbox,
+        appId: 'APP1',
+        appToken: 'TOKEN1',
+        identityHash: _identityHash,
+        debugLogs: true,
+        httpClient: MockClient(
+          (_) async => http.Response(
+            '{"status":403,"message":"Unregistered app identifier",'
+            '"error":"This app is not registered. Contact OnePay."}',
+            403,
+          ),
+        ),
+      );
+
+      try {
+        await client.startTransaction(request: _request);
+        fail('Expected an OnepayApiException');
+      } on OnepayApiException catch (e) {
+        expect(e.kind, OnepayApiErrorKind.configuration);
+        expect(e.httpStatus, 403);
+        expect(e.message, contains('did not accept this app'));
+      }
+      expect(logs.join('\n'), contains('did not accept this app'));
+    });
+
+    test('a response without a client secret is invalid', () async {
+      final client = _client(
+        MockClient(
+          (_) async => http.Response(
+            '{"status":200,"data":{"ipg_transaction_id":"SN5H1"}}',
+            200,
+          ),
+        ),
+      );
+      expect(
+        await _kindOf(client.startTransaction(request: _request)),
+        OnepayApiErrorKind.invalid,
+      );
+    });
+
+    test('a session without a lifetime never expires on its own', () async {
+      final client = _client(
+        MockClient(
+          (_) async => http.Response(
+            '{"status":200,"data":{"ipg_transaction_id":"SN5H1",'
+            '"client_secret":"ocs_NEW"}}',
+            200,
+          ),
+        ),
+      );
+      final tx = await client.startTransaction(request: _request);
+      expect(tx.sessionLifetime, isNull);
+    });
+
+    test('fails without calling the network when the checkout hash is '
+        'missing or malformed', () async {
+      var calls = 0;
+      final client = _client(
+        MockClient((_) async {
+          calls++;
+          return http.Response(_created, 200);
+        }),
+      );
+      for (final hash in [null, '', 'abc', 'z' * 64]) {
+        final request = PaymentRequest(
+          merchantName: 'OneTicket.lk',
+          orderId: 'OT-88213456',
+          amountMinor: 10000,
+          customer: _request.customer,
+          checkoutHash: hash,
         );
-        expect(jsonDecode(seen.body), containsPair('hash', hash));
-      },
-    );
+        try {
+          await client.startTransaction(request: request);
+          fail('Expected an OnepayApiException for "$hash"');
+        } on OnepayApiException catch (e) {
+          expect(e.kind, OnepayApiErrorKind.configuration);
+          expect(e.message, contains('checkoutHash'));
+        }
+      }
+      expect(calls, 0);
+    });
+
+    test('fails without calling the network when the identity hash is '
+        'malformed', () async {
+      var calls = 0;
+      final client = OnepayHttpClient(
+        environment: OnepayEnvironment.sandbox,
+        appId: 'APP1',
+        appToken: 'TOKEN1',
+        // Not the lowercase hex of a SHA-256.
+        identityHash: 'lk.onepay.test',
+        httpClient: MockClient((_) async {
+          calls++;
+          return http.Response(_created, 200);
+        }),
+      );
+      try {
+        await client.startTransaction(request: _request);
+        fail('Expected an OnepayApiException');
+      } on OnepayApiException catch (e) {
+        expect(e.kind, OnepayApiErrorKind.configuration);
+        expect(e.message, contains('identityHash'));
+      }
+      expect(calls, 0);
+    });
+
+    test('never logs the identity hash or the checkout hash', () async {
+      final lines = <String>[];
+      final original = debugPrint;
+      debugPrint = (m, {wrapWidth}) => lines.add(m ?? '');
+      addTearDown(() => debugPrint = original);
+      final client = OnepayHttpClient(
+        environment: OnepayEnvironment.sandbox,
+        appId: 'APP1',
+        appToken: 'TOKEN1',
+        identityHash: _identityHash,
+        debugLogs: true,
+        httpClient: MockClient((_) async => http.Response(_created, 200)),
+      );
+      final tx = await client.startTransaction(request: _request);
+      await client
+          .fetchPaymentOptions(transaction: tx)
+          .then<void>((_) {}, onError: (_) {});
+      debugPrint = original;
+      expect(lines, isNotEmpty);
+      final log = lines.join('\n');
+      expect(log, isNot(contains(_identityHash)));
+      expect(log, isNot(contains(_checkoutHash)));
+      expect(log, isNot(contains('ocs_NEW')));
+    });
 
     test('rejects an invalid request without calling the network', () async {
       var calls = 0;
@@ -129,7 +289,7 @@ void main() {
       addTearDown(() => debugPrint = original);
 
       try {
-        await client.createTransaction(request: invalid);
+        await client.startTransaction(request: invalid);
         fail('Expected an OnepayApiException');
       } on OnepayApiException catch (e) {
         expect(e.kind, OnepayApiErrorKind.configuration);
@@ -145,7 +305,8 @@ void main() {
     test('maps failures to typed errors', () async {
       Future<OnepayApiErrorKind> run(
         Future<http.Response> Function(http.Request) h,
-      ) => _kindOf(_client(MockClient(h)).createTransaction(request: _request));
+      ) =>
+          _kindOf(_client(MockClient(h)).fetchPaymentOptions(transaction: _tx));
 
       expect(
         await run((_) async => http.Response('{}', 401)),
@@ -187,7 +348,7 @@ void main() {
           MockClient((_) async => http.Response(body, 400)),
         );
         try {
-          await client.createTransaction(request: _request);
+          await client.fetchPaymentOptions(transaction: _tx);
         } on OnepayApiException catch (e) {
           return e;
         }
@@ -226,21 +387,25 @@ void main() {
         environment: OnepayEnvironment.sandbox,
         appId: 'a',
         appToken: 't',
-        hashSalt: 's',
+        identityHash: _identityHash,
         timeout: const Duration(milliseconds: 20),
         httpClient: MockClient((_) => Completer<http.Response>().future),
       );
       expect(
-        await _kindOf(client.createTransaction(request: _request)),
+        await _kindOf(client.fetchPaymentOptions(transaction: _tx)),
         OnepayApiErrorKind.timeout,
       );
     });
   });
 
   group('fetchPaymentOptions', () {
-    const tx = CheckoutTransaction(ipgTransactionId: 'SN5H1');
+    const tx = CheckoutTransaction(
+      ipgTransactionId: 'SN5H1',
+      clientSecret: 'ocs_TEST',
+      identityHash: _identityHash,
+    );
 
-    test('verifies with the app id and token', () async {
+    test('verifies with the client secret', () async {
       late http.Request seen;
       final client = _client(
         MockClient((r) async {
@@ -254,12 +419,10 @@ void main() {
       expect(seen.method, 'POST');
       expect(seen.url.host, 'onepay-merchant-uat-v3.onepayapi.lk');
       expect(seen.url.path, '/v3/gateway/sdk/verify/');
-      expect(seen.headers['Authorization'], 'TOKEN1');
+      expect(seen.headers['Authorization'], 'Bearer ocs_TEST');
+      expect(seen.headers['X-Onepay-Sdk-Identifier'], _identityHash);
       expect(seen.headers.containsKey('X-API-Key'), isFalse);
-      expect(jsonDecode(seen.body), {
-        'app_id': 'APP1',
-        'onepay_transaction_id': 'SN5H1',
-      });
+      expect(jsonDecode(seen.body), {'onepay_transaction_id': 'SN5H1'});
       expect(options.transactionStatus, 'KOKO_APPROVED');
       expect(options.providerKeys.map((k) => k.key), [
         'MASTERCARD',
@@ -275,16 +438,16 @@ void main() {
       );
     });
 
-    test('never logs the app token', () async {
+    test('never logs the client secret or the app token', () async {
       final lines = <String>[];
       final original = debugPrint;
       debugPrint = (m, {wrapWidth}) => lines.add(m ?? '');
       addTearDown(() => debugPrint = original);
       final client = OnepayHttpClient(
-        environment: OnepayEnvironment.production,
+        environment: OnepayEnvironment.sandbox,
         appId: 'APP1',
         appToken: 'TOKEN1',
-        hashSalt: 'SALT1',
+        identityHash: _identityHash,
         debugLogs: true,
         httpClient: MockClient((_) async => http.Response(_verified, 200)),
       );
@@ -292,6 +455,7 @@ void main() {
       debugPrint = original;
       expect(lines, isNotEmpty);
       expect(lines.join(), isNot(contains('TOKEN1')));
+      expect(lines.join(), isNot(contains('ocs_TEST')));
     });
 
     test('works without merchant_identifier', () async {
@@ -331,11 +495,11 @@ void main() {
     });
   });
 
-  test('OnepayConfig builds an HTTP client from credentials', () {
+  test('OnepayConfig builds an HTTP client from the credentials', () {
     final config = OnepayConfig(
       appId: 'a',
       appToken: 't',
-      hashSalt: 's',
+      identityHash: 'i',
       environment: OnepayEnvironment.sandbox,
     );
     expect(config.client, isA<OnepayHttpClient>());
@@ -343,13 +507,17 @@ void main() {
   });
 
   group('requestHostedCardPage', () {
-    const tx = CheckoutTransaction(ipgTransactionId: 'SN5H1');
+    const tx = CheckoutTransaction(
+      ipgTransactionId: 'SN5H1',
+      clientSecret: 'ocs_TEST',
+      identityHash: _identityHash,
+    );
     const page =
         '{"msgId":"m1","responseData":{"reqid":"R-1",'
         '"paymentPageUrl":"https://pay.bancstac.example/payment-page",'
         '"expireAt":"2026-11-27T10:00:00Z"}}';
 
-    test('posts the transaction id to the sandbox card service', () async {
+    test('asks the SDK service with the client secret', () async {
       late http.Request seen;
       final client = _client(
         MockClient((r) async {
@@ -365,11 +533,12 @@ void main() {
 
       expect(
         seen.url.toString(),
-        'https://onepay-bancstac-uat.onepayapi.lk/api/redirect/',
+        'https://plugin-be-uat-hyf8d9evcebpfzfp.southeastasia-01.azurewebsites.net/api/v1/sdk/card/hosted-page/',
       );
       expect(seen.method, 'POST');
-      expect(seen.headers.containsKey('Authorization'), isFalse);
-      expect(jsonDecode(seen.body), {'onepay_transaction_id': 'SN5H1'});
+      expect(seen.headers['Authorization'], 'Bearer ocs_TEST');
+      expect(seen.headers['X-Onepay-Sdk-Identifier'], _identityHash);
+      expect(jsonDecode(seen.body), isEmpty);
       expect(
         challenge.url,
         Uri.parse('https://pay.bancstac.example/payment-page'),
@@ -379,8 +548,8 @@ void main() {
 
     test('production uses the live hosts', () {
       expect(
-        OnepayEnvironment.production.checkoutUri('/checkout/link/'),
-        Uri.parse('https://api.onepay.lk/v3/checkout/link/'),
+        OnepayEnvironment.production.checkoutUri('/transaction/status/'),
+        Uri.parse('https://api.onepay.lk/v3/transaction/status/'),
       );
       expect(
         OnepayEnvironment.production.merchantUri('/sdk/verify/'),
@@ -389,14 +558,8 @@ void main() {
         ),
       );
       expect(
-        OnepayEnvironment.production.cardProviderUri('/redirect/'),
-        Uri.parse('https://onepay-bancstac-live.onepayapi.lk/api/redirect/'),
-      );
-      expect(
-        OnepayEnvironment.production.mpgsUri('/mpgs/redirect/'),
-        Uri.parse(
-          'https://onepay-mpgs-live.onepayapi.lk/api/v3/mpgs/redirect/',
-        ),
+        OnepayEnvironment.production.sdkUri('/card/charge/').host,
+        'plugin-be.onepay.lk',
       );
     });
 
@@ -451,16 +614,20 @@ void main() {
           client.requestHostedCardPage(request: _request, transaction: tx),
         ).then((k) => kind = k);
 
-        async.elapse(const Duration(seconds: 61));
+        async.elapse(const Duration(seconds: 69));
         expect(kind, isNull); // still waiting for the service's answer
-        async.elapse(const Duration(seconds: 5));
+        async.elapse(const Duration(seconds: 2));
         expect(kind, OnepayApiErrorKind.timeout);
       });
     });
   });
 
   group('chargeCard', () {
-    const tx = CheckoutTransaction(ipgTransactionId: 'SN5H1');
+    const tx = CheckoutTransaction(
+      ipgTransactionId: 'SN5H1',
+      clientSecret: 'ocs_TEST',
+      identityHash: _identityHash,
+    );
     const visa = CardDetails(
       number: '4111111111111111',
       expiryMonth: 12,
@@ -500,17 +667,19 @@ void main() {
       return (jsonDecode(seen.body) as Map<String, Object?>, seen);
     }
 
-    test('posts the encrypted card to the sandbox MPGS service', () async {
+    test('posts the encrypted card to the SDK service', () async {
       final (body, req) = await run(visa);
       expect(
         req.url.toString(),
-        'https://onepay-mpgs-uat.onepayapi.lk/api/v3/mpgs/redirect/',
+        'https://plugin-be-uat-hyf8d9evcebpfzfp.southeastasia-01.azurewebsites.net/api/v1/sdk/card/charge/',
       );
-      expect(req.headers.containsKey('Authorization'), isFalse);
-      expect(body['onepay_transaction_id'], 'SN5H1');
+      expect(req.headers['Authorization'], 'Bearer ocs_TEST');
+      expect(req.headers['X-Onepay-Sdk-Identifier'], _identityHash);
+      // The SDK service adds these from the client secret.
+      expect(body.containsKey('onepay_transaction_id'), isFalse);
+      expect(body.containsKey('app_id'), isFalse);
+      expect(body.containsKey('reference_id'), isFalse);
       expect(body['provider_id'], 7);
-      expect(body['app_id'], 'APP1');
-      expect(body['reference_id'], 'OT-88213456');
       expect(body['gateway_type'], 'MASTERCARD');
       expect(body['card_type'], 'MASTERCARD');
       expect(body['card_brand'], 'Visa');
@@ -706,7 +875,11 @@ void main() {
   });
 
   group('transaction status', () {
-    const tx = CheckoutTransaction(ipgTransactionId: 'SN5H1');
+    const tx = CheckoutTransaction(
+      ipgTransactionId: 'SN5H1',
+      clientSecret: 'ocs_TEST',
+      identityHash: _identityHash,
+    );
 
     String body({
       required bool status,
@@ -737,7 +910,7 @@ void main() {
         environment: OnepayEnvironment.sandbox,
         appId: 'APP1',
         appToken: 'TOKEN1',
-        hashSalt: 'SALT1',
+        identityHash: _identityHash,
         resultWait: resultWait,
         pollInterval: (_) => const Duration(milliseconds: 10),
         httpClient: MockClient((r) async {
@@ -949,12 +1122,16 @@ void main() {
   });
 
   group('wallets', () {
-    const tx = CheckoutTransaction(ipgTransactionId: 'SN5H1');
+    const tx = CheckoutTransaction(
+      ipgTransactionId: 'SN5H1',
+      clientSecret: 'ocs_TEST',
+      identityHash: _identityHash,
+    );
 
     Future<WalletRequestResult> send(
       WalletProvider wallet,
       Future<http.Response> Function(http.Request) answer, {
-      OnepayEnvironment env = OnepayEnvironment.production,
+      OnepayEnvironment env = OnepayEnvironment.sandbox,
       String phone = '772121315',
     }) => _client(MockClient(answer), env: env).requestWalletPayment(
       request: _request,
@@ -963,28 +1140,33 @@ void main() {
       phoneNational: phone,
     );
 
+    // FriMi exists in production only.
     Future<String?> problem(WalletProvider w, String body, int code) async =>
-        switch (await send(w, (_) async => http.Response(body, code))) {
+        switch (await send(
+          w,
+          (_) async => http.Response(body, code),
+          env:
+              w == WalletProvider.frimi
+                  ? OnepayEnvironment.production
+                  : OnepayEnvironment.sandbox,
+        )) {
           WalletRequestRejected(:final title) => title,
           WalletRequestSent() => null,
         };
 
-    test('FriMi gets the encrypted number on the live service', () async {
+    test('FriMi gets the encrypted number on the live SDK service', () async {
       late http.Request seen;
       final r = await send(WalletProvider.frimi, (q) async {
         seen = q;
         return http.Response('{"status":200,"message":"Processing"}', 200);
-      });
+      }, env: OnepayEnvironment.production);
       expect(r, isA<WalletRequestSent>());
-      expect(
-        seen.url.toString(),
-        'https://onepay-frimi-live.onepayapi.lk/api/transaction/frimi/',
-      );
+      expect(seen.url.toString(), 'https://sdk.test/api/v1/sdk/wallet/frimi/');
+      expect(seen.headers['Authorization'], 'Bearer ocs_TEST');
+      expect(seen.headers['X-Onepay-Sdk-Identifier'], _identityHash);
       final body = jsonDecode(seen.body) as Map<String, Object?>;
-      expect(body.keys, {'onepay_transaction_id', 'phone_number'});
-      expect(body['onepay_transaction_id'], 'SN5H1');
+      expect(body.keys, {'phone_number'});
       expect(base64Decode(body['phone_number']! as String), hasLength(256));
-      expect(seen.headers.containsKey('Authorization'), isFalse);
     });
 
     test('FriMi is never called from the sandbox', () async {
@@ -1009,12 +1191,11 @@ void main() {
       expect(r, isA<WalletRequestSent>());
       expect(
         seen.url.toString(),
-        'https://payment-qplus.onepay.lk/qplus/1.0/transaction/',
+        'https://plugin-be-uat-hyf8d9evcebpfzfp.southeastasia-01.azurewebsites.net/api/v1/sdk/wallet/qplus/',
       );
-      expect(jsonDecode(seen.body), {
-        'onepay_transaction_id': 'SN5H1',
-        'phone_number': '0772121315',
-      });
+      expect(seen.headers['Authorization'], 'Bearer ocs_TEST');
+      expect(seen.headers['X-Onepay-Sdk-Identifier'], _identityHash);
+      expect(jsonDecode(seen.body), {'phone_number': '0772121315'});
     });
 
     test('the number always has exactly one leading zero', () async {

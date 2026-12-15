@@ -6,39 +6,29 @@ enum OnepayEnvironment {
   sandbox(
     checkoutBaseUrl: 'https://onepay-api-manager-uat.onepayapi.lk/v3',
     merchantBaseUrl: 'https://onepay-merchant-uat-v3.onepayapi.lk/v3/gateway',
-    cardProviderBaseUrl: 'https://onepay-bancstac-uat.onepayapi.lk/api',
-    mpgsBaseUrl: 'https://onepay-mpgs-uat.onepayapi.lk/api/v3',
+    sdkBaseUrl:
+        'https://plugin-be-uat-hyf8d9evcebpfzfp.southeastasia-01.azurewebsites.net/api/v1/sdk',
     cardEncryptionPublicKey: _publicKey,
     // FriMi has no UAT service.
-    frimiBaseUrl: _unset,
-    qplusBaseUrl: _qplus,
+    frimiAvailable: false,
   ),
 
   /// Live backend. Payments move real money.
   production(
     checkoutBaseUrl: 'https://api.onepay.lk/v3',
     merchantBaseUrl: 'https://onepay-merchant.onepayapi.lk/v3/gateway',
-    cardProviderBaseUrl: 'https://onepay-bancstac-live.onepayapi.lk/api',
-    mpgsBaseUrl: 'https://onepay-mpgs-live.onepayapi.lk/api/v3',
+    sdkBaseUrl: 'https://plugin-be.onepay.lk//api/v1/sdk',
     cardEncryptionPublicKey: _publicKey,
-    frimiBaseUrl: 'https://onepay-frimi-live.onepayapi.lk/api/transaction',
-    qplusBaseUrl: _qplus,
+    frimiAvailable: true,
   );
 
   const OnepayEnvironment({
     required this.checkoutBaseUrl,
     required this.merchantBaseUrl,
-    required this.cardProviderBaseUrl,
-    required this.mpgsBaseUrl,
+    required this.sdkBaseUrl,
     required this.cardEncryptionPublicKey,
-    required this.frimiBaseUrl,
-    required this.qplusBaseUrl,
+    required this.frimiAvailable,
   });
-
-  static const String _unset = '';
-
-  /// Qplus has one address for every environment.
-  static const String _qplus = 'https://payment-qplus.onepay.lk/qplus/1.0';
 
   /// Public key (not a secret) for card details and FriMi phone numbers, the
   /// same in both environments.
@@ -56,32 +46,25 @@ gwIDAQAB
   // Each base URL holds everything its endpoints share, so the paths in
   // OnepayHttpClient start after it.
 
-  /// Base of the checkout link and transaction status APIs:
-  /// `https://<host>/v3`.
+  /// Base of the transaction status API: `https://<host>/v3`.
   final String checkoutBaseUrl;
 
-  /// Base of the gateway verify and card discount APIs:
+  /// Base of the SDK verify and card discount APIs:
   /// `https://<host>/v3/gateway`.
   final String merchantBaseUrl;
 
-  /// Base of the hosted card page service (PAYCORP / Bancstac):
-  /// `https://<host>/api`.
-  final String cardProviderBaseUrl;
-
-  /// Base of the MPGS (Visa / Mastercard / Amex) card service:
-  /// `https://<host>/api/v3`.
-  final String mpgsBaseUrl;
+  /// Base of the Onepay SDK service (plugin-be), which takes the session's
+  /// client secret and starts card, Google Pay and wallet payments:
+  /// `https://<host>/api/v1/sdk`.
+  final String sdkBaseUrl;
 
   /// RSA public key (PEM) card details and FriMi phone numbers are encrypted
   /// with.
   final String cardEncryptionPublicKey;
 
-  /// Base of the FriMi wallet service, or empty where it does not exist:
-  /// `https://<host>/api/transaction`.
-  final String frimiBaseUrl;
-
-  /// Base of the Qplus wallet service: `https://<host>/qplus/1.0`.
-  final String qplusBaseUrl;
+  /// Whether FriMi payments exist in this environment (there is no FriMi
+  /// UAT service).
+  final bool frimiAvailable;
 
   /// Resolves [path] under [checkoutBaseUrl].
   Uri checkoutUri(String path, [Map<String, String>? query]) =>
@@ -91,19 +74,8 @@ gwIDAQAB
   Uri merchantUri(String path, [Map<String, String>? query]) =>
       _resolve(merchantBaseUrl, path, query);
 
-  /// Resolves [path] under [cardProviderBaseUrl].
-  Uri cardProviderUri(String path, [Map<String, String>? query]) =>
-      _resolve(cardProviderBaseUrl, path, query);
-
-  /// Resolves [path] under [mpgsBaseUrl].
-  Uri mpgsUri(String path, [Map<String, String>? query]) =>
-      _resolve(mpgsBaseUrl, path, query);
-
-  /// Resolves [path] under [frimiBaseUrl].
-  Uri frimiUri(String path) => _resolve(frimiBaseUrl, path, null);
-
-  /// Resolves [path] under [qplusBaseUrl].
-  Uri qplusUri(String path) => _resolve(qplusBaseUrl, path, null);
+  /// Resolves [path] under [sdkBaseUrl].
+  Uri sdkUri(String path) => _resolve(sdkBaseUrl, path, null);
 
   Uri _resolve(String base, String path, Map<String, String>? query) {
     if (base.isEmpty) {

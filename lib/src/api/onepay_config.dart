@@ -15,7 +15,7 @@ class OnepayConfig {
     this.environment = OnepayEnvironment.sandbox,
     this.appId,
     this.appToken,
-    this.hashSalt,
+    this.identityHash,
     this.debugLogs = kDebugMode,
     this.googlePay = false,
     this.googlePayMerchantId,
@@ -31,8 +31,8 @@ class OnepayConfig {
     this.allowCardSaving = false,
   }) : assert(
          client != null ||
-             (appId != null && appToken != null && hashSalt != null),
-         'Provide a client, or appId, appToken and hashSalt.',
+             (appId != null && appToken != null && identityHash != null),
+         'Provide a client, or appId, appToken and identityHash.',
        ),
        _client = client,
        _nativeWallet = nativeWallet;
@@ -47,8 +47,14 @@ class OnepayConfig {
   /// Merchant app token issued by Onepay.
   final String? appToken;
 
-  /// Secret used to sign the create-checkout request.
-  final String? hashSalt;
+  /// Identifies this app to Onepay without sending its package name / bundle
+  /// id: lowercase hex HMAC-SHA256, keyed with your hash salt, of
+  /// `onepay-sdk-id|<platform>|<package name or bundle id>`.
+  ///
+  /// Create it on your server (or once per build, offline) and pass it in
+  /// with `--dart-define`; one per platform and flavour. The salt itself must
+  /// never go into the app. See `docs/merchant-hashes.md`.
+  final String? identityHash;
 
   /// Print API requests and responses (secrets redacted). Debug builds only
   /// by default; only applies to the client built from the credentials.
@@ -64,18 +70,18 @@ class OnepayConfig {
   OnepayClient _buildHttpClient() {
     final id = appId;
     final token = appToken;
-    final salt = hashSalt;
-    if (id == null || token == null || salt == null) {
+    final identity = identityHash;
+    if (id == null || token == null || identity == null) {
       throw const OnepayApiException(
         OnepayApiErrorKind.configuration,
-        'appId, appToken and hashSalt are required.',
+        'appId, appToken and identityHash are required.',
       );
     }
     return OnepayHttpClient(
       environment: environment,
       appId: id,
       appToken: token,
-      hashSalt: salt,
+      identityHash: identity,
       debugLogs: debugLogs,
     );
   }

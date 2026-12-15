@@ -13,6 +13,10 @@ import 'package:onepay_ipg/src/ui/screens/hosted_screen.dart';
 
 import 'test_fonts.dart';
 
+/// Made by the merchant's server; the plugin forwards it as given.
+const _identityHash =
+    'fedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321';
+
 const _request = PaymentRequest(
   merchantName: 'OneTicket.lk',
   orderId: 'OT-88213456',
@@ -53,7 +57,7 @@ void main() {
           environment: OnepayEnvironment.sandbox,
           appId: 'APP1',
           appToken: 'TOKEN1',
-          hashSalt: 'SALT1',
+          identityHash: _identityHash,
           debugLogs: false,
           httpClient: MockClient((r) async {
             seen = r;

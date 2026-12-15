@@ -1,6 +1,9 @@
 /// Payment sheet for Onepay Internet Payment Gateway Sri Lanka.
 ///
-/// Call [OnepayIpg.pay] with a [PaymentRequest] and an [OnepayConfig].
+/// Call [OnepayIpg.pay] with a [PaymentRequest] and an [OnepayConfig] holding
+/// your Onepay app credentials. The app's package name / bundle id must be
+/// registered with Onepay, and the two hashes (checkout and identity) are
+/// created on your server: see `docs/merchant-hashes.md`.
 library;
 
 export 'src/api/discount.dart' show AppliedDiscount, CardDiscount;

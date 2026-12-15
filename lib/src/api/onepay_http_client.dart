@@ -7,7 +7,6 @@ import 'package:http/http.dart' as http;
 
 import 'card_encryption.dart';
 import 'card_route.dart';
-import 'checkout_hash.dart';
 import 'device_details.dart';
 import 'discount.dart';
 import 'models.dart';
@@ -19,9 +18,13 @@ import 'wallet_messages.dart';
 
 /// [OnepayClient] backed by the Onepay REST API.
 ///
-/// Covers creating the checkout, asking the gateway which payment options
-/// apply, requesting the hosted card page, charging a card or a Google Pay
-/// token, FriMi and Qplus wallet payments and fetching the transaction result.
+/// Creates the checkout for the app's registered identity (the merchant's
+/// identity hash of the Android package name / iOS bundle id, never the name
+/// itself), which returns a short-lived client secret for that one
+/// transaction. With it, this client asks the gateway which payment
+/// options apply, requests the hosted card page, charges a card or a Google
+/// Pay token, starts FriMi and Qplus wallet payments, and fetches the
+/// transaction result.
 ///
 /// Credentials, request bodies and responses are never logged.
 class OnepayHttpClient implements OnepayClient {
@@ -29,30 +32,44 @@ class OnepayHttpClient implements OnepayClient {
     required this.environment,
     required this.appId,
     required this.appToken,
-    required this.hashSalt,
+    required this.identityHash,
     http.Client? httpClient,
     this.timeout = const Duration(seconds: 20),
     this.debugLogs = kDebugMode,
     this.resultWait = const Duration(seconds: 60),
     this.pollInterval = defaultPollInterval,
+    @visibleForTesting this.sdkBaseUrlOverride,
   }) : _http = httpClient ?? http.Client();
 
   final OnepayEnvironment environment;
 
-  /// Merchant app id (`app_id` in the create call).
+  /// Merchant app id.
   final String appId;
 
-  /// Merchant app token (`Authorization` header).
+  /// Merchant app token (`Authorization` header) of the create-checkout and
+  /// status calls.
   final String appToken;
 
-  /// Secret appended to the request body before hashing.
-  final String hashSalt;
+  /// The merchant's identity hash of this app (see
+  /// `OnepayConfig.identityHash`), sent instead of the package name / bundle
+  /// id. Made on the merchant's server; the hash salt is never in the app.
+  final String identityHash;
+
+  /// Replaces [OnepayEnvironment.sdkBaseUrl], for tests.
+  @visibleForTesting
+  final String? sdkBaseUrlOverride;
+
+  /// [path] under the SDK service.
+  Uri _sdkUri(String path) => switch (sdkBaseUrlOverride) {
+    final String base => Uri.parse('$base$path'),
+    null => environment.sdkUri(path),
+  };
 
   /// Per-request timeout.
   final Duration timeout;
 
   /// Prints each request and response with `debugPrint`. On by default in
-  /// debug builds only. The credential headers and `hash` are redacted and
+  /// debug builds only. The credential headers are redacted and
   /// the customer's phone and email are masked.
   final bool debugLogs;
 
@@ -74,37 +91,75 @@ class OnepayHttpClient implements OnepayClient {
 
   final http.Client _http;
 
-  /// The redirect target is fixed for mobile apps; the SDK never navigates to
-  /// it.
+  /// The redirect target for mobile apps; the SDK never navigates to it. The
+  /// hosted card page returns to it.
   static const String redirectUrl = 'https://developer.onepay.lk/';
 
+  // The SDK service relays these calls and gives up a little before these
+  // limits (answering HTTP 504), so its answer, not our clock, decides.
+
   /// How long to wait for the hosted card page request. The Onepay card
-  /// service times out after 60 s, so this is slightly longer.
-  static const Duration hostedCardPageTimeout = Duration(seconds: 65);
+  /// service times out after 60 s.
+  static const Duration hostedCardPageTimeout = Duration(seconds: 70);
 
   /// How long to wait for the card service to start a payment.
-  static const Duration cardRequestTimeout = Duration(seconds: 60);
+  static const Duration cardRequestTimeout = Duration(seconds: 65);
 
   /// How long to wait for a wallet service to send the approval request. The
   /// Qplus service answers only after Qplus itself did.
-  static const Duration walletRequestTimeout = Duration(seconds: 30);
+  static const Duration walletRequestTimeout = Duration(seconds: 35);
 
   /// Releases the underlying connection pool.
   void close() => _http.close();
 
+  /// The identity hash is lowercase hex SHA-256 output; anything else cannot
+  /// match a registered identifier.
+  static final RegExp _identityHashFormat = RegExp(r'^[0-9a-f]{64}$');
+
+  static const String _identityRejected =
+      'Onepay did not accept this app\'s identity. Check that identityHash '
+      'is the lowercase HMAC-SHA256 (keyed with your hash salt) of '
+      '"onepay-sdk-id|<platform>|<package name / bundle id>", made on your '
+      'server, and that the package name / bundle id is registered with '
+      'Onepay for this platform.';
+
+  String? _identityProblem() =>
+      _identityHashFormat.hasMatch(identityHash)
+          ? null
+          : 'identityHash must be 64 lowercase hex characters. See '
+              'docs/merchant-hashes.md.';
+
   // ---- Phase 1 ----------------------------------------------------------------
   @override
-  Future<CheckoutTransaction> createTransaction({
+  Future<CheckoutTransaction> startTransaction({
     required PaymentRequest request,
   }) async {
     final problems = request.validate();
     if (problems.isNotEmpty) {
       // The customer only sees a generic message (see
       // `OnepayApiException.userMessage`); this tells the developer why.
-      _log('✗ create checkout: invalid PaymentRequest: ${problems.join(' ')}');
+      _log(
+        '✗ start transaction: invalid PaymentRequest: ${problems.join(' ')}',
+      );
       throw OnepayApiException(
         OnepayApiErrorKind.configuration,
         problems.join(' '),
+      );
+    }
+    final hashProblems = request.validateHash();
+    if (hashProblems.isNotEmpty) {
+      _log('✗ start transaction: ${hashProblems.join(' ')}');
+      throw OnepayApiException(
+        OnepayApiErrorKind.configuration,
+        hashProblems.join(' '),
+      );
+    }
+    final identityProblem = _identityProblem();
+    if (identityProblem != null) {
+      _log('✗ start transaction: $identityProblem');
+      throw OnepayApiException(
+        OnepayApiErrorKind.configuration,
+        identityProblem,
       );
     }
     final customer = request.customer;
@@ -118,50 +173,77 @@ class OnepayHttpClient implements OnepayClient {
       'customer_phone_number': customer.phone,
       'customer_email': customer.email,
       'transaction_redirect_url': redirectUrl,
+      // The merchant's keyed hash of the package name / bundle id and the
+      // platform; Onepay checks it against the identifiers registered for
+      // this app.
+      'sdk_identity': identityHash,
     };
-    // The hash signs only app_id, currency and amount; it is sent as the last
-    // field of the body.
-    final hash = buildCheckoutHash(
-      appId: appId,
-      currency: request.currency,
-      amount: request.amount,
-      salt: hashSalt,
-    );
-    final body = jsonEncode({...fields, 'hash': hash});
-    final uri = environment.checkoutUri('/checkout/link/');
-    final json = await _send(
-      'create checkout',
-      'POST',
-      uri,
-      headers: {'Authorization': appToken, 'Content-Type': 'application/json'},
-      body: body,
-    );
-    final id = switch (json['data']) {
-      {'ipg_transaction_id': final String id} when id.isNotEmpty => id,
+    // The merchant's server signs app_id, currency and amount; the hash is
+    // sent as the last field of the body.
+    final hash = request.checkoutHash!;
+    final Map<String, Object?> json;
+    try {
+      json = await _send(
+        'create checkout',
+        'POST',
+        environment.checkoutUri('/checkout/sdk/'),
+        headers: {
+          'Authorization': appToken,
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({...fields, 'hash': hash}),
+      );
+    } on OnepayApiException catch (e) {
+      if (e.httpStatus == 403) {
+        // No registered identifier matches the identity hash.
+        _log('✗ create checkout: $_identityRejected (app $appId)');
+        throw OnepayApiException(
+          OnepayApiErrorKind.configuration,
+          _identityRejected,
+          httpStatus: e.httpStatus,
+          backendStatus: e.backendStatus,
+          backendMessage: e.backendMessage,
+        );
+      }
+      rethrow;
+    }
+    final data = json['data'];
+    return switch (data) {
+      {
+        'ipg_transaction_id': final String id,
+        'client_secret': final String secret,
+      }
+          when id.isNotEmpty && secret.isNotEmpty =>
+        CheckoutTransaction(
+          ipgTransactionId: id,
+          clientSecret: secret,
+          identityHash: identityHash,
+          sessionLifetime: switch (data) {
+            {'client_secret_expires_in': final int seconds} when seconds > 0 =>
+              Duration(seconds: seconds),
+            _ => null,
+          },
+        ),
       _ =>
         throw const OnepayApiException(
           OnepayApiErrorKind.invalid,
-          'Create checkout response had no ipg_transaction_id.',
+          'Create checkout response had no ipg_transaction_id or client_secret.',
         ),
     };
-    return CheckoutTransaction(ipgTransactionId: id);
   }
 
   @override
   Future<PaymentOptions> fetchPaymentOptions({
     required CheckoutTransaction transaction,
   }) async {
-    // Merchant apps use the SDK's own verify call, with the same credentials as
-    // the status call. It answers only for this app's transactions.
+    // The SDK's own verify call. The client secret is valid for this one
+    // transaction only.
     final json = await _send(
       'verify gateway',
       'POST',
       environment.merchantUri('/sdk/verify/'),
-      headers: {'Authorization': appToken, 'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'app_id': appId,
-        'onepay_transaction_id': transaction.ipgTransactionId,
-      }),
+      headers: _sessionHeaders(transaction),
+      body: jsonEncode({'onepay_transaction_id': transaction.ipgTransactionId}),
     );
     return PaymentOptions.fromVerifyResponse(json);
   }
@@ -219,6 +301,15 @@ class OnepayHttpClient implements OnepayClient {
     ),
   );
 
+  /// Headers of the calls authorised by the transaction's client secret,
+  /// which only works together with the identity hash it was issued for.
+  static Map<String, String> _sessionHeaders(CheckoutTransaction transaction) =>
+      {
+        'Authorization': 'Bearer ${transaction.clientSecret}',
+        'X-Onepay-Sdk-Identifier': transaction.identityHash,
+        'Content-Type': 'application/json',
+      };
+
   /// Sends a request and returns the decoded JSON object, mapping every
   /// failure to an [OnepayApiException].
   Future<Map<String, Object?>> _send(
@@ -273,7 +364,8 @@ class OnepayHttpClient implements OnepayClient {
     if (code == 401 || code == 403) {
       throw error(
         OnepayApiErrorKind.unauthorized,
-        'Credentials were rejected (HTTP $code).',
+        'Credentials were rejected (HTTP $code). The payment session may '
+        'have expired.',
       );
     }
     if (code == 408 || code == 504) {
@@ -379,7 +471,7 @@ class OnepayHttpClient implements OnepayClient {
               .toString()
           : uri.toString();
 
-  static const _secretHeaders = {'authorization'};
+  static const _secretHeaders = {'authorization', 'x-onepay-sdk-identifier'};
 
   static Map<String, String> _redactHeaders(Map<String, String> headers) => {
     for (final e in headers.entries)
@@ -392,6 +484,8 @@ class OnepayHttpClient implements OnepayClient {
   static const _maskedKeys = {
     'hash',
     'hash_salt',
+    'sdk_identity',
+    'client_secret',
     'app_token',
     'customer_phone_number',
     'customer_email',
@@ -423,16 +517,13 @@ class OnepayHttpClient implements OnepayClient {
     required PaymentRequest request,
     required CheckoutTransaction transaction,
   }) async {
-    final uri = environment.cardProviderUri('/redirect/');
     final json = await _send(
       'request card page',
       'POST',
-      uri,
-      // This endpoint is not given an app token.
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'onepay_transaction_id': transaction.ipgTransactionId}),
-      // The service itself gives up after 60 s; wait a little longer so its
-      // answer, not our clock, decides.
+      _sdkUri('/card/hosted-page/'),
+      headers: _sessionHeaders(transaction),
+      // The SDK service takes the transaction from the client secret.
+      body: jsonEncode(const <String, Object?>{}),
       timeout: hostedCardPageTimeout,
     );
     final data = json['responseData'];
@@ -481,10 +572,9 @@ class OnepayHttpClient implements OnepayClient {
         'The card details could not be encrypted.',
       );
     }
+    // The SDK service adds the transaction, app and order reference from the
+    // client secret.
     final body = jsonEncode({
-      'onepay_transaction_id': transaction.ipgTransactionId,
-      'app_id': appId,
-      'reference_id': request.orderId,
       // Id of the merchant's provider assignment (`provider_keys[].id`).
       'provider_id': providerId,
       'gateway_type': route.gatewayType,
@@ -498,8 +588,8 @@ class OnepayHttpClient implements OnepayClient {
       json = await _send(
         'card payment',
         'POST',
-        environment.mpgsUri('/mpgs/redirect/'),
-        headers: const {'Content-Type': 'application/json'},
+        _sdkUri('/card/charge/'),
+        headers: _sessionHeaders(transaction),
         body: body,
         timeout: cardRequestTimeout,
         // The body's status is interpreted below, not treated as a failure.
@@ -754,17 +844,17 @@ class OnepayHttpClient implements OnepayClient {
     final String phone;
     switch (wallet.providerKey.toUpperCase()) {
       case 'FRIMI':
-        if (environment.frimiBaseUrl.isEmpty) {
+        if (!environment.frimiAvailable) {
           _log('✗ FriMi request: FriMi only works in production.');
           return WalletMessages.notAvailable(wallet);
         }
-        uri = environment.frimiUri('/frimi/');
+        uri = _sdkUri('/wallet/frimi/');
         phone = encryptPhoneNumber(
           mobile,
           publicKeyPem: environment.cardEncryptionPublicKey,
         );
       case 'Q-PLUS':
-        uri = environment.qplusUri('/transaction/');
+        uri = _sdkUri('/wallet/qplus/');
         phone = mobile;
       default:
         _log('✗ ${wallet.name} request: not implemented yet.');
@@ -776,12 +866,8 @@ class OnepayHttpClient implements OnepayClient {
         '${wallet.name} request',
         'POST',
         uri,
-        // Like the card service, these endpoints are not given an app token.
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'onepay_transaction_id': transaction.ipgTransactionId,
-          'phone_number': phone,
-        }),
+        headers: _sessionHeaders(transaction),
+        body: jsonEncode({'phone_number': phone}),
         timeout: walletRequestTimeout,
         // FriMi reports errors with HTTP 200 and Qplus success is 201.
         checkBodyStatus: false,
@@ -899,10 +985,9 @@ class OnepayHttpClient implements OnepayClient {
       json = await _send(
         'Google Pay payment',
         'POST',
-        environment.mpgsUri('/mpgs/google-pay/'),
-        headers: const {'Content-Type': 'application/json'},
+        _sdkUri('/google-pay/'),
+        headers: _sessionHeaders(transaction),
         body: jsonEncode({
-          'onepay_transaction_id': transaction.ipgTransactionId,
           // The card service reads it as a string.
           'provider_id': setup.providerId,
           'token': card.token,

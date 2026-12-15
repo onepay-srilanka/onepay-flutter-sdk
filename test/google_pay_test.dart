@@ -11,6 +11,10 @@ import 'package:onepay_ipg/src/controller/payment_controller.dart';
 import 'package:onepay_ipg/src/platform/native_wallet.dart';
 import 'package:onepay_ipg/src/features.dart';
 
+/// Made by the merchant's server; the plugin forwards it as given.
+const _identityHash =
+    'fedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321';
+
 const _request = PaymentRequest(
   merchantName: 'OneTicket.lk',
   orderId: 'OT-88213456',
@@ -23,7 +27,11 @@ const _request = PaymentRequest(
   ),
 );
 
-const _tx = CheckoutTransaction(ipgTransactionId: 'SN5H1');
+const _tx = CheckoutTransaction(
+  ipgTransactionId: 'SN5H1',
+  clientSecret: 'ocs_TEST',
+  identityHash: _identityHash,
+);
 
 const _setup = GooglePaySetup(
   providerId: '6',
@@ -63,7 +71,7 @@ OnepayHttpClient _client(MockClient mock, {bool logs = false}) =>
       environment: OnepayEnvironment.sandbox,
       appId: 'APP1',
       appToken: 'TOKEN1',
-      hashSalt: 'SALT1',
+      identityHash: _identityHash,
       httpClient: mock,
       debugLogs: logs,
     );
@@ -224,11 +232,13 @@ void main() {
 
       expect(result, isA<ChargePending>());
       expect(seen.method, 'POST');
-      expect(seen.url.host, 'onepay-mpgs-uat.onepayapi.lk');
-      expect(seen.url.path, '/api/v3/mpgs/google-pay/');
-      expect(seen.headers.containsKey('Authorization'), isFalse);
+      expect(
+        seen.url.toString(),
+        'https://plugin-be-uat-hyf8d9evcebpfzfp.southeastasia-01.azurewebsites.net/api/v1/sdk/google-pay/',
+      );
+      expect(seen.headers['Authorization'], 'Bearer ocs_TEST');
+      expect(seen.headers['X-Onepay-Sdk-Identifier'], _identityHash);
       expect(jsonDecode(seen.body), {
-        'onepay_transaction_id': 'SN5H1',
         'provider_id': '6',
         'token': _token,
         'card_network': 'VISA',

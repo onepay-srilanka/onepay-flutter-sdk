@@ -5,6 +5,36 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.1.0 - 2026-12-15
+
+Payments are now tied to your registered app and run in a short-lived
+payment session.
+
+### Breaking
+
+- **Register your app with Onepay before upgrading.** Email Onepay your
+  Android package name and iOS bundle id for each environment. Onepay refuses
+  payments from apps it does not know (`PaymentFailure`).
+- **Your server now makes two hashes; `OnepayConfig.hashSalt` is gone.** The
+  hash salt no longer goes into the app. Pass a checkout hash for every payment
+  in `PaymentRequest.checkoutHash` and an identity hash per platform and
+  flavour in `OnepayConfig.identityHash`.
+- `OnepayClient.createTransaction` is renamed `startTransaction`. Custom
+  `OnepayClient` implementations must rename it.
+
+### Added
+
+- Payment session: payment calls use a short-lived secret that only works for
+  that one payment and from the app it was created for. The session lasts 30
+  minutes; the sheet warns during its last minute and then closes by itself
+  with `PaymentFailure.code == 'session_expired'`. A payment already under way
+  is never cut off.
+- `CheckoutTransaction` carries the session's `clientSecret`, `identityHash`
+  and `sessionLifetime`.
+- `FakeOnepayClient(sessionLifetime: ...)` to try the session warning.
+- `PaymentRequest.checkoutHash`, `PaymentRequest.validateHash()` and
+  `OnepayConfig.identityHash` (see Breaking).
+
 ## 1.0.0 - 2026-12-08
 
 Initial release.

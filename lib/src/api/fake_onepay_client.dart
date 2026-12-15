@@ -26,7 +26,12 @@ class FakeOnepayClient implements OnepayClient {
     this.discountsError,
     this.applyDiscountError,
     this.resetDiscountError,
+    this.sessionLifetime,
   });
+
+  /// How long each payment session lasts. Null (the default) never ends it.
+  /// Set it to a few minutes to see the session-ending warning.
+  Duration? sessionLifetime;
 
   /// When true the payment is eligible for the sample bank card discounts.
   bool cardDiscounts;
@@ -74,7 +79,7 @@ class FakeOnepayClient implements OnepayClient {
   WalletRequestResult walletRequestResult = const WalletRequestSent();
   OnepayApiException? walletRequestError;
 
-  /// When true, [createTransaction] fails with a network error.
+  /// When true, [startTransaction] fails with a network error.
   bool failLoad;
 
   /// When false every payment ends declined.
@@ -108,7 +113,7 @@ class FakeOnepayClient implements OnepayClient {
   }
 
   @override
-  Future<CheckoutTransaction> createTransaction({
+  Future<CheckoutTransaction> startTransaction({
     required PaymentRequest request,
   }) async {
     _discountedMinor = null;
@@ -119,7 +124,12 @@ class FakeOnepayClient implements OnepayClient {
         'Fake network failure.',
       );
     }
-    return const CheckoutTransaction(ipgTransactionId: 'FAKE-IPG-TXN');
+    return CheckoutTransaction(
+      ipgTransactionId: 'FAKE-IPG-TXN',
+      clientSecret: 'ocs_fake',
+      identityHash: 'fake-identity-hash',
+      sessionLifetime: sessionLifetime,
+    );
   }
 
   @override

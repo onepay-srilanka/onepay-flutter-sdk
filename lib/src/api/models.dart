@@ -14,6 +14,7 @@ class PaymentRequest {
     this.currency = 'LKR',
     this.merchantInitials,
     this.sessionToken,
+    this.checkoutHash,
   }) : assert(amountMinor > 0, 'amountMinor must be greater than zero'),
        assert(
          amountMinor <= maxAmountMinor,
@@ -62,6 +63,7 @@ class PaymentRequest {
     String currency = 'LKR',
     String? merchantInitials,
     String? sessionToken,
+    String? checkoutHash,
   }) {
     assert(amount.isFinite && amount > 0, 'amount must be a finite number > 0');
     return PaymentRequest(
@@ -71,6 +73,7 @@ class PaymentRequest {
       currency: currency,
       merchantInitials: merchantInitials,
       sessionToken: sessionToken,
+      checkoutHash: checkoutHash,
       customer: customer,
     );
   }
@@ -115,7 +118,7 @@ class PaymentRequest {
   /// The constructor asserts catch the amount, currency and `orderId` rules in
   /// debug builds (and at compile time for a `const` request). Asserts are
   /// removed from release builds, so this is the check that still runs there;
-  /// [OnepayHttpClient.createTransaction] calls it before any network call.
+  /// [OnepayHttpClient.startTransaction] calls it before any network call.
   List<String> validate() => [
     ...validateFields(
       orderId: orderId,
@@ -123,6 +126,19 @@ class PaymentRequest {
       currency: currency,
     ),
     ...customer.validate(),
+  ];
+
+  /// What a [checkoutHash] must look like: a SHA-256 as hex.
+  static final RegExp _sha256Hex = RegExp(r'^[0-9a-fA-F]{64}$');
+
+  /// Problems with [checkoutHash]. Checked by [OnepayHttpClient] only: demos
+  /// and tests with a fake client need no hash.
+  List<String> validateHash() => [
+    if (checkoutHash == null || checkoutHash!.isEmpty)
+      'checkoutHash: This field is required. Create it on your server, see '
+          'docs/merchant-hashes.md.'
+    else if (!_sha256Hex.hasMatch(checkoutHash!))
+      'checkoutHash: Must be a SHA-256 hash as 64 hex characters.',
   ];
 
   /// The amount, currency and `orderId` rules of [validate] for raw values.
@@ -192,6 +208,12 @@ class PaymentRequest {
   /// Opaque session created by the merchant backend for this payment.
   final String? sessionToken;
 
+  /// Signature of this payment, made on **your server** with your hash salt:
+  /// lowercase hex SHA-256 of `app_id + currency + amount (two decimals) +
+  /// hash_salt`. Required by the Onepay backend; see
+  /// `docs/merchant-hashes.md`. The salt itself never goes into the app.
+  final String? checkoutHash;
+
   /// Customer details sent to Onepay when the checkout is created. Required by
   /// the checkout API.
   final CustomerInfo customer;
@@ -250,10 +272,34 @@ class CustomerInfo {
 /// A checkout created on the Onepay backend.
 @immutable
 class CheckoutTransaction {
-  const CheckoutTransaction({required this.ipgTransactionId});
+  const CheckoutTransaction({
+    required this.ipgTransactionId,
+    this.clientSecret = '',
+    this.identityHash = '',
+    this.sessionLifetime,
+  });
 
   /// Identifies the payment on every later call.
   final String ipgTransactionId;
+
+  /// Short-lived secret for this transaction only (`ocs_…`), sent as a bearer
+  /// token on the payment calls. Never logged.
+  final String clientSecret;
+
+  /// The app identity hash the checkout was created for (opaque, never the
+  /// package name). The client secret only works together with it.
+  final String identityHash;
+
+  /// How long the payment session lasts from the moment the checkout was
+  /// created. Null when the backend did not say; the sheet then never ends
+  /// the session itself.
+  final Duration? sessionLifetime;
+
+  @override
+  String toString() =>
+      'CheckoutTransaction(ipgTransactionId: $ipgTransactionId, '
+      'clientSecret: <redacted>, identityHash: <redacted>, '
+      'sessionLifetime: $sessionLifetime)';
 }
 
 /// One entry of the verify response's `provider_keys`.

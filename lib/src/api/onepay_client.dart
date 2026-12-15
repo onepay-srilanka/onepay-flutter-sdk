@@ -110,9 +110,11 @@ final class WalletRequestRejected extends WalletRequestResult {
 /// Implementations must throw nothing for business outcomes (declines are
 /// returned as [Declined]); thrown errors are shown as a generic failure.
 abstract interface class OnepayClient {
-  /// Creates the checkout on the Onepay backend and returns its transaction.
-  /// Throws [OnepayApiException] on transport or protocol failures.
-  Future<CheckoutTransaction> createTransaction({
+  /// Checks [request], creates the checkout and returns its transaction,
+  /// with the client secret of the payment session.
+  /// Throws [OnepayApiException] when the request is invalid, or on transport
+  /// or protocol failures.
+  Future<CheckoutTransaction> startTransaction({
     required PaymentRequest request,
   });
 

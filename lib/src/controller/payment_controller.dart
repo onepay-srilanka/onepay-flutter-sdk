@@ -187,6 +187,39 @@ class PaymentController extends ChangeNotifier {
 
   Timer? _countdownTimer;
   Timer? _autoCloseTimer;
+
+  // ---- Payment session ------------------------------------------------------
+  /// [PaymentFailure.code] when the sheet closed because the payment session
+  /// (the checkout's client secret) ran out.
+  static const String sessionExpiredCode = 'session_expired';
+
+  /// How long before the end the sheet warns that the session is ending.
+  static const Duration sessionWarningLead = Duration(seconds: 60);
+
+  /// The session is treated as over this much before the backend's expiry, so
+  /// a payment started in its last seconds still reaches the backend in time.
+  static const Duration sessionSafetyMargin = Duration(seconds: 15);
+
+  DateTime? _sessionEndsAt;
+  Timer? _sessionTimer;
+  bool _sessionEnded = false;
+  int _sessionSecondsLeft = 0;
+
+  /// The session ends within [sessionWarningLead]; the sheet shows a warning.
+  bool get sessionEndingSoon =>
+      !_sessionEnded &&
+      _sessionEndsAt != null &&
+      _sessionSecondsLeft <= sessionWarningLead.inSeconds &&
+      _step != PaymentStep.success &&
+      _step != PaymentStep.failed;
+
+  /// Whole seconds left in the session while [sessionEndingSoon].
+  int get sessionSecondsLeft => _sessionSecondsLeft;
+
+  /// The session ran out while a payment was already on its way; the sheet
+  /// closes once the customer could start another one.
+  bool get sessionEnded => _sessionEnded;
+
   int _generation = 0;
   int _loadGeneration = 0;
   bool _disposed = false;
@@ -250,18 +283,19 @@ class PaymentController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Creates the checkout, then asks the gateway for its options.
+  /// Starts the session's transaction, then asks the gateway for its options.
   Future<void> _loadCheckout() async {
     final gen = ++_loadGeneration;
     _loadError = null;
     _setLoadState(LoadState.loading);
     try {
       final client = config.client;
-      final created = await client.createTransaction(request: request);
+      final created = await client.startTransaction(request: request);
       if (_disposed || gen != _loadGeneration) return;
       final options = await client.fetchPaymentOptions(transaction: created);
       if (_disposed || gen != _loadGeneration) return;
       _transaction = created;
+      _startSessionClock(created.sessionLifetime);
       _options = options;
       _googlePay = _withMerchantId(options.googlePay);
       _methods = PaymentMethods.resolve(
@@ -304,6 +338,11 @@ class PaymentController extends ChangeNotifier {
   }
 
   void _go(PaymentStep next) {
+    if (_sessionEnded && _startsAPayment(next)) {
+      // Nothing more can be paid in this session.
+      _endSession();
+      return;
+    }
     _cancelTimers();
     _processingSlow = false;
     if (next != PaymentStep.processing) _openingCardPage = false;
@@ -320,6 +359,77 @@ class PaymentController extends ChangeNotifier {
     _countdownTimer = null;
     _autoCloseTimer?.cancel();
     _autoCloseTimer = null;
+  }
+
+  // ---- Payment session ------------------------------------------------------
+  void _startSessionClock(Duration? lifetime) {
+    _sessionTimer?.cancel();
+    _sessionTimer = null;
+    _sessionEnded = false;
+    _sessionEndsAt = null;
+    if (lifetime == null) return;
+    _sessionEndsAt = clock.now().add(lifetime - sessionSafetyMargin);
+    _tickSession();
+    if (_sessionEnded) return;
+    _sessionTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _tickSession();
+    });
+  }
+
+  void _tickSession() {
+    final endsAt = _sessionEndsAt;
+    if (endsAt == null || _sessionEnded || _result.isCompleted) return;
+    final left = endsAt.difference(clock.now());
+    if (left <= Duration.zero) {
+      _sessionTimer?.cancel();
+      _sessionTimer = null;
+      _sessionEnded = true;
+      _sessionSecondsLeft = 0;
+      if (_paymentInFlight) {
+        // The payment finishes on its own; the sheet closes after it.
+        notifyListeners();
+      } else {
+        _endSession();
+      }
+      return;
+    }
+    final seconds = (left.inMilliseconds / 1000).ceil();
+    final warn = seconds <= sessionWarningLead.inSeconds;
+    final changed = seconds != _sessionSecondsLeft;
+    _sessionSecondsLeft = seconds;
+    if (warn && changed && !_disposed) notifyListeners();
+  }
+
+  /// A charge, a bank page or a wallet approval is under way, or its result
+  /// is on screen. Closing now would hide how the payment ended.
+  bool get _paymentInFlight => switch (_step) {
+    PaymentStep.processing => !_openingCardPage,
+    PaymentStep.hosted ||
+    PaymentStep.walletWait ||
+    PaymentStep.success ||
+    PaymentStep.failed => true,
+    PaymentStep.wallet => _walletSending,
+    _ => _nativeBusy,
+  };
+
+  static bool _startsAPayment(PaymentStep step) => switch (step) {
+    PaymentStep.methods ||
+    PaymentStep.discounts ||
+    PaymentStep.card ||
+    PaymentStep.wallet => true,
+    _ => false,
+  };
+
+  /// Closes the sheet with [sessionExpiredCode].
+  void _endSession() {
+    if (_result.isCompleted) return;
+    failedAt = DateTime.now();
+    failureTitle = 'Payment session ended';
+    failureMessage =
+        'Your payment session has ended. Please start the payment again.';
+    _failureCode = sessionExpiredCode;
+    _step = PaymentStep.failed;
+    close();
   }
 
   // ---- Form edits -----------------------------------------------------------
@@ -1190,6 +1300,8 @@ class PaymentController extends ChangeNotifier {
     _generation++;
     _loadGeneration++;
     _cancelTimers();
+    _sessionTimer?.cancel();
+    _sessionTimer = null;
     final PaymentResult value = switch (_step) {
       PaymentStep.success when _receipt != null => PaymentSuccess(_receipt!),
       PaymentStep.failed => PaymentFailure(
@@ -1214,6 +1326,7 @@ class PaymentController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _cancelTimers();
+    _sessionTimer?.cancel();
     _clearSecrets();
     if (!_result.isCompleted) _result.complete(const PaymentCancelled());
     super.dispose();

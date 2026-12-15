@@ -308,16 +308,29 @@ class _SheetState extends State<_Sheet> {
                             children: [
                               Align(
                                 alignment: Alignment.topCenter,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 10),
-                                  child: Container(
-                                    width: 40,
-                                    height: 4,
-                                    decoration: BoxDecoration(
-                                      color: t.line,
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
-                                  ),
+                                child: AnimatedSwitcher(
+                                  duration: m.sheetHeight,
+                                  child:
+                                      c.sessionEndingSoon
+                                          ? _SessionWarning(
+                                            key: const ValueKey('session'),
+                                            secondsLeft: c.sessionSecondsLeft,
+                                          )
+                                          : Padding(
+                                            key: const ValueKey('grabber'),
+                                            padding: const EdgeInsets.only(
+                                              top: 10,
+                                            ),
+                                            child: Container(
+                                              width: 40,
+                                              height: 4,
+                                              decoration: BoxDecoration(
+                                                color: t.line,
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
+                                            ),
+                                          ),
                                 ),
                               ),
                               if (showClose)
@@ -383,6 +396,62 @@ class _SheetState extends State<_Sheet> {
           ),
         );
       },
+    );
+  }
+}
+
+/// "Your payment session ends in 0:45", in place of the grabber while the
+/// session's last minute runs. The sheet closes by itself when it reaches 0.
+class _SessionWarning extends StatelessWidget {
+  const _SessionWarning({required this.secondsLeft, super.key});
+
+  final int secondsLeft;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = OnepayTokens.of(context);
+    final minutes = secondsLeft ~/ 60;
+    final seconds = (secondsLeft % 60).toString().padLeft(2, '0');
+    final text = 'Your payment session ends in $minutes:$seconds';
+    return Padding(
+      // Clear of the back and close buttons on either side.
+      padding: const EdgeInsets.fromLTRB(56, 8, 56, 0),
+      child: Semantics(
+        liveRegion: true,
+        label: text,
+        child: ExcludeSemantics(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: t.amberBg,
+              border: Border.all(color: t.amberBorder),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: t.amber,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.text(12, weight: FontWeight.w600, color: t.amber),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

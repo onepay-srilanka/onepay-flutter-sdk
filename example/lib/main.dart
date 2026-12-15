@@ -54,8 +54,17 @@ class MerchantPage extends StatefulWidget {
 /// `--dart-define` per value. Without `ONEPAY_ENV=production` it is the sandbox.
 const _appId = String.fromEnvironment('ONEPAY_APP_ID');
 const _appToken = String.fromEnvironment('ONEPAY_APP_TOKEN');
-const _hashSalt = String.fromEnvironment('ONEPAY_HASH_SALT');
-const _hasCredentials = _appId != '' && _appToken != '' && _hashSalt != '';
+
+/// The two hashes your server makes (see docs/merchant-hashes.md). The demo
+/// amount never changes, so one checkout hash serves every payment. A real app
+/// asks its backend for a new one per payment, and never holds the hash salt.
+const _checkoutHash = String.fromEnvironment('ONEPAY_CHECKOUT_HASH');
+const _identityHash = String.fromEnvironment('ONEPAY_IDENTITY_HASH');
+const _hasCredentials =
+    _appId != '' &&
+    _appToken != '' &&
+    _checkoutHash != '' &&
+    _identityHash != '';
 const _live = String.fromEnvironment('ONEPAY_ENV') == 'production';
 
 /// The merchant's Google merchant id (Google Pay & Wallet Console); needed for
@@ -86,6 +95,7 @@ class _MerchantPageState extends State<MerchantPage> {
           phone: '+94771234567',
           email: 'nimal@example.com',
         ),
+        checkoutHash: _sandbox ? _checkoutHash : null,
       ),
       config: OnepayConfig(
         // Switch on: the real Onepay backend. Otherwise the fake client.
@@ -94,7 +104,7 @@ class _MerchantPageState extends State<MerchantPage> {
             _live ? OnepayEnvironment.production : OnepayEnvironment.sandbox,
         appId: _sandbox ? _appId : null,
         appToken: _sandbox ? _appToken : null,
-        hashSalt: _sandbox ? _hashSalt : null,
+        identityHash: _sandbox ? _identityHash : null,
         // Real Google Pay (Android) with the backend; a demo one otherwise, so
         // the button shows on every platform. Ignored while the plugin has
         // Google Pay turned off (OnepayFeatures.googlePay).

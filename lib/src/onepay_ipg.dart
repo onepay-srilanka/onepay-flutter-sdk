@@ -25,8 +25,14 @@ abstract final class OnepayIpg {
   ///       phone: '+94771234567',
   ///       email: 'nimal@example.com',
   ///     ),
+  ///     checkoutHash: hashFromYourServer,
   ///   ),
-  ///   config: OnepayConfig(client: myClient),
+  ///   config: OnepayConfig(
+  ///     environment: OnepayEnvironment.sandbox,
+  ///     appId: myAppId,
+  ///     appToken: myAppToken,
+  ///     identityHash: myIdentityHash,
+  ///   ),
   /// );
   /// ```
   static Future<PaymentResult> pay(
