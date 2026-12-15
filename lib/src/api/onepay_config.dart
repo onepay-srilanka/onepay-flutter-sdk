@@ -48,12 +48,11 @@ class OnepayConfig {
   final String? appToken;
 
   /// Identifies this app to Onepay without sending its package name / bundle
-  /// id: lowercase hex HMAC-SHA256, keyed with your hash salt, of
-  /// `onepay-sdk-id|<platform>|<package name or bundle id>`.
+  /// id.
   ///
   /// Create it on your server (or once per build, offline) and pass it in
   /// with `--dart-define`; one per platform and flavour. The salt itself must
-  /// never go into the app. See `docs/merchant-hashes.md`.
+  /// never go into the app.
   final String? identityHash;
 
   /// Print API requests and responses (secrets redacted). Debug builds only

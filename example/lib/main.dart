@@ -55,7 +55,7 @@ class MerchantPage extends StatefulWidget {
 const _appId = String.fromEnvironment('ONEPAY_APP_ID');
 const _appToken = String.fromEnvironment('ONEPAY_APP_TOKEN');
 
-/// The two hashes your server makes (see docs/merchant-hashes.md). The demo
+/// The two hashes your server makes. The demo
 /// amount never changes, so one checkout hash serves every payment. A real app
 /// asks its backend for a new one per payment, and never holds the hash salt.
 const _checkoutHash = String.fromEnvironment('ONEPAY_CHECKOUT_HASH');

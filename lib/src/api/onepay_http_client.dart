@@ -112,22 +112,19 @@ class OnepayHttpClient implements OnepayClient {
   /// Releases the underlying connection pool.
   void close() => _http.close();
 
-  /// The identity hash is lowercase hex SHA-256 output; anything else cannot
+  /// The identity hash is 64 lowercase hex characters; anything else cannot
   /// match a registered identifier.
   static final RegExp _identityHashFormat = RegExp(r'^[0-9a-f]{64}$');
 
   static const String _identityRejected =
       'Onepay did not accept this app\'s identity. Check that identityHash '
-      'is the lowercase HMAC-SHA256 (keyed with your hash salt) of '
-      '"onepay-sdk-id|<platform>|<package name / bundle id>", made on your '
-      'server, and that the package name / bundle id is registered with '
-      'Onepay for this platform.';
+      'was made on your server for this platform and package name / bundle '
+      'id, and that the package name / bundle id is registered with Onepay.';
 
   String? _identityProblem() =>
       _identityHashFormat.hasMatch(identityHash)
           ? null
-          : 'identityHash must be 64 lowercase hex characters. See '
-              'docs/merchant-hashes.md.';
+          : 'identityHash must be 64 lowercase hex characters.';
 
   // ---- Phase 1 ----------------------------------------------------------------
   @override

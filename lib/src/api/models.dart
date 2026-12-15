@@ -128,17 +128,16 @@ class PaymentRequest {
     ...customer.validate(),
   ];
 
-  /// What a [checkoutHash] must look like: a SHA-256 as hex.
-  static final RegExp _sha256Hex = RegExp(r'^[0-9a-fA-F]{64}$');
+  /// What a [checkoutHash] must look like: 64 hex characters.
+  static final RegExp _hexHash = RegExp(r'^[0-9a-fA-F]{64}$');
 
   /// Problems with [checkoutHash]. Checked by [OnepayHttpClient] only: demos
   /// and tests with a fake client need no hash.
   List<String> validateHash() => [
     if (checkoutHash == null || checkoutHash!.isEmpty)
-      'checkoutHash: This field is required. Create it on your server, see '
-          'docs/merchant-hashes.md.'
-    else if (!_sha256Hex.hasMatch(checkoutHash!))
-      'checkoutHash: Must be a SHA-256 hash as 64 hex characters.',
+      'checkoutHash: This field is required. Create it on your server.'
+    else if (!_hexHash.hasMatch(checkoutHash!))
+      'checkoutHash: Must be 64 hex characters.',
   ];
 
   /// The amount, currency and `orderId` rules of [validate] for raw values.
@@ -208,10 +207,8 @@ class PaymentRequest {
   /// Opaque session created by the merchant backend for this payment.
   final String? sessionToken;
 
-  /// Signature of this payment, made on **your server** with your hash salt:
-  /// lowercase hex SHA-256 of `app_id + currency + amount (two decimals) +
-  /// hash_salt`. Required by the Onepay backend; see
-  /// `docs/merchant-hashes.md`. The salt itself never goes into the app.
+  /// Signature of this payment, made on **your server** with your hash salt.
+  /// Required by the Onepay backend. The salt itself never goes into the app.
   final String? checkoutHash;
 
   /// Customer details sent to Onepay when the checkout is created. Required by

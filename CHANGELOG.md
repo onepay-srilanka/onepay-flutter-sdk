@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.1.1 - 2026-12-15
+
+### Changed
+
+- Updated how Onepay accepts the hash key: the checkout hash must now be
+  created with your hash salt as a key. Hashes made the previous way are no
+  longer accepted, so update the code on your server.
+
 ## 1.1.0 - 2026-12-15
 
 Payments are now tied to your registered app and run in a short-lived

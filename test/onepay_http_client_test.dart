@@ -218,7 +218,7 @@ void main() {
         environment: OnepayEnvironment.sandbox,
         appId: 'APP1',
         appToken: 'TOKEN1',
-        // Not the lowercase hex of a SHA-256.
+        // Not 64 lowercase hex characters.
         identityHash: 'lk.onepay.test',
         httpClient: MockClient((_) async {
           calls++;

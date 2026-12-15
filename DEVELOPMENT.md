@@ -31,8 +31,7 @@ cd example && flutter run --dart-define=ONEPAY_APP_ID=... \
 ```
 
 The app never holds the hash salt. The two hashes are made from it outside the
-app, as merchants do (see [docs/merchant-hashes.md](docs/merchant-hashes.md)).
-The demo amount is fixed at LKR 100.00, so one checkout hash serves every
+app, as merchants do. The demo amount is fixed at LKR 100.00, so one checkout hash serves every
 payment; the identity hash is for the platform and bundle id / package name you
 run on, which must be registered for the sandbox app.
 
@@ -48,7 +47,6 @@ Live Google Pay testing is described under [Google Pay](#testing-google-pay-live
 | `lib/src/ui` | Sheet shell, screens and widgets |
 | `lib/src/theme` | `OnepayTokens` (`ThemeExtension`, light/dark) and `OnepayMotion` |
 | `lib/src/features.dart` | Release feature flags (`OnepayFeatures`) |
-| `docs/` | Merchant-facing guide to the two hashes (`merchant-hashes.md`); published with the package and linked from the README |
 | `pigeons/` | Pigeon schema for the native bridge |
 | `android/`, `ios/` | Google Pay (Android); Apple Pay is a stub on iOS |
 | `example/` | Demo app |
@@ -76,12 +74,8 @@ unchanged; the plugin no longer knows their addresses.
    as `/checkout/link/` (`orderId` is sent as `reference`) plus `sdk_identity`.
    Both `hash` and `sdk_identity` are made by the merchant's server with the
    app's hash salt and handed to the app; the plugin only forwards them (it
-   never holds the salt). `hash` is SHA-256 of
-   `app_id + currency + str(amount) + hash_salt`, sent last. `sdk_identity` is
-   `HMAC-SHA256(hash_salt, "onepay-sdk-id|<platform>|<identifier>")` as
-   lowercase hex, so neither the package name nor the platform is ever sent
-   (`docs/merchant-hashes.md` is the merchant-facing description, with test
-   vectors that api-manager's tests assert too). api-manager recomputes it for
+   never holds the salt). `hash` is sent last. Neither the package name nor the
+   platform is ever sent. api-manager recomputes `sdk_identity` for
    each active identifier of the app (`ipg_app_sdk_identifier`, managed by
    Onepay admins at `/v3/developer/ipg-app/sdk-identifiers/` in
    onepay_merchant_new) and answers 403 when none matches; the plugin maps that
@@ -244,10 +238,8 @@ Steps, from `example/`:
 2. Create `live.json` (git-ignored) with `ONEPAY_ENV` (`production`),
    `ONEPAY_APP_ID`, `ONEPAY_APP_TOKEN`, `ONEPAY_CHECKOUT_HASH` (of LKR 100.00),
    `ONEPAY_IDENTITY_HASH` (of the example's registered package name) and
-   `GOOGLE_PAY_MERCHANT_ID`. Make both hashes with
-   [docs/merchant-hashes.md](docs/merchant-hashes.md). The values are compiled
-   into the app, so share the build only with trusted testers and never on a
-   public track.
+   `GOOGLE_PAY_MERCHANT_ID`. The values are compiled into the app, so share the
+   build only with trusted testers and never on a public track.
 3. Build for Google Play with
    `flutter build appbundle --release --dart-define-from-file=live.json`, or
    install on a phone with
