@@ -34,7 +34,7 @@ server**: it makes two hashes that the app sends (see
 
 ```yaml
 dependencies:
-  onepay_ipg: ^1.1.1
+  onepay_ipg: ^1.1.2
 ```
 
 No extra platform setup is needed. The plugin declares the `INTERNET`

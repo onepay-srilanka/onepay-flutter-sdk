@@ -1,6 +1,6 @@
 name: onepay_ipg
 description: "Flutter payment sheet for Onepay Internet Payment Gateway Sri Lanka. Accept card, 3-D Secure and wallet payments on Android and iOS."
-version: 1.1.1
+version: 1.1.2
 homepage: https://www.onepay.lk
 repository: https://github.com/onepay-srilanka/onepay-flutter-sdk
 issue_tracker: https://github.com/onepay-srilanka/onepay-flutter-sdk/issues

@@ -34,3 +34,6 @@ build/
 
 # Internal docs (not published to pub.dev)
 DEVELOPMENT.md
+
+# Merchant guide, shared with merchants separately (not published)
+doc/
