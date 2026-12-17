@@ -398,14 +398,16 @@ class CircleIconButton extends StatelessWidget {
 class MethodRow extends StatelessWidget {
   const MethodRow({
     required this.title,
-    required this.subtitle,
+    required this.brands,
     required this.onPressed,
     this.attachedBelow = false,
     super.key,
   });
 
   final String title;
-  final String subtitle;
+
+  /// Card networks shown as logos under the title.
+  final List<CardBrand> brands;
   final VoidCallback onPressed;
 
   /// Square bottom corners, for a strip attached under the row.
@@ -420,12 +422,12 @@ class MethodRow extends StatelessWidget {
             : BorderRadius.circular(16);
     return Pressable(
       onPressed: onPressed,
-      semanticLabel: '$title. $subtitle',
+      semanticLabel: '$title. ${brands.map((b) => b.label).join(', ')}',
       borderRadius: radius,
       child: Container(
         // Grows with large text instead of overflowing.
         constraints: const BoxConstraints(minHeight: 66),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
           color: t.row,
           borderRadius: radius,
@@ -451,12 +453,14 @@ class MethodRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, style: t.rowTitle),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.support,
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        for (final brand in brands)
+                          _BrandMark(brand: brand, height: 20),
+                      ],
                     ),
                   ],
                 ),
@@ -676,15 +680,35 @@ class OrDivider extends StatelessWidget {
   }
 }
 
-/// Card network mark shown after the first digit. Bare marks (Visa,
-/// Mastercard) sit on a small white tile so they stay legible in dark mode;
-/// Amex, Discover and Diners already ship as filled artwork.
+/// Card network mark shown after the first digit.
 class BrandBadge extends StatelessWidget {
   const BrandBadge({required this.brand, super.key});
 
   final CardBrand brand;
 
-  static const double _height = 30;
+  @override
+  Widget build(BuildContext context) {
+    final m = OnepayMotion.of(context);
+    return Entrance(
+      duration: m.brandIn,
+      fromScale: 0.6,
+      child: Semantics(
+        label: brand.label,
+        image: true,
+        child: ExcludeSemantics(child: _BrandMark(brand: brand, height: 30)),
+      ),
+    );
+  }
+}
+
+/// A card network's logo, [height] tall. Bare marks (Visa, Mastercard) sit on
+/// a small white tile so they stay legible in dark mode; Discover and Diners
+/// Club already ship as filled artwork.
+class _BrandMark extends StatelessWidget {
+  const _BrandMark({required this.brand, required this.height});
+
+  final CardBrand brand;
+  final double height;
 
   bool get _framed => switch (brand) {
     CardBrand.visa || CardBrand.amex || CardBrand.mastercard => true,
@@ -694,41 +718,31 @@ class BrandBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = OnepayTokens.of(context);
-    final m = OnepayMotion.of(context);
     final asset = OnepayAssets.cardBrand(brand);
-    return Entrance(
-      duration: m.brandIn,
-      fromScale: 0.6,
-      child: Semantics(
-        label: brand.label,
-        image: true,
-        child: ExcludeSemantics(
-          child:
-              _framed
-                  ? Container(
-                    width: 46,
-                    height: _height,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(color: t.line),
-                    ),
-                    child: SvgPicture.asset(
-                      asset,
-                      package: OnepayAssets.package,
-                      width: 36,
-                      height: 20,
-                      fit: BoxFit.contain,
-                    ),
-                  )
-                  : SvgPicture.asset(
-                    asset,
-                    package: OnepayAssets.package,
-                    height: _height,
-                    fit: BoxFit.contain,
-                  ),
-        ),
+    if (!_framed) {
+      return SvgPicture.asset(
+        asset,
+        package: OnepayAssets.package,
+        height: height,
+        fit: BoxFit.contain,
+      );
+    }
+    final width = height * 46 / 30;
+    return Container(
+      width: width,
+      height: height,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(height / 6),
+        border: Border.all(color: t.line),
+      ),
+      child: SvgPicture.asset(
+        asset,
+        package: OnepayAssets.package,
+        width: width * 36 / 46,
+        height: height * 2 / 3,
+        fit: BoxFit.contain,
       ),
     );
   }

@@ -601,7 +601,15 @@ void main() {
     );
     expect(find.text('Visa or Mastercard'), findsOneWidget);
     expect(find.text('American Express'), findsOneWidget);
-    expect(find.text('Debit or credit card'), findsOneWidget); // the subtitle
+    // Each row names its own cards to a screen reader.
+    expect(
+      find.bySemanticsLabel('Visa or Mastercard. VISA, Mastercard'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel('American Express. AMEX, Discover, Diners Club'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('American Express'));
     await tester.pump();

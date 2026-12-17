@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- The card options show card network logos instead of a list of names, and
+  Diners is now called "Diners Club".
+
 ### Fixed
 
 - Merchants with both the hosted card page and American Express now get two

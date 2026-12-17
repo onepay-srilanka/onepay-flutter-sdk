@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../controller/payment_controller.dart';
 import '../../theme/onepay_tokens.dart';
+import '../../util/card_input.dart';
 import '../widgets/components.dart';
 import '../widgets/discount_widgets.dart';
 import '../widgets/motion_widgets.dart';
@@ -96,19 +97,29 @@ class MethodsScreen extends StatelessWidget {
                   if (methods.splitCard) ...[
                     MethodRow(
                       title: 'Visa or Mastercard',
-                      subtitle: 'Debit or credit card',
+                      brands: const [CardBrand.visa, CardBrand.mastercard],
                       onPressed: c.openHostedCard,
                     ),
                     const SizedBox(height: 10),
                     MethodRow(
                       title: 'American Express',
-                      subtitle: 'Amex, Discover, Diners',
+                      brands: const [
+                        CardBrand.amex,
+                        CardBrand.discover,
+                        CardBrand.diners,
+                      ],
                       onPressed: c.openCard,
                     ),
                   ] else
                     MethodRow(
                       title: 'Debit or credit card',
-                      subtitle: 'Visa, Mastercard, Amex, Discover, Diners',
+                      brands: const [
+                        CardBrand.visa,
+                        CardBrand.mastercard,
+                        CardBrand.amex,
+                        CardBrand.discover,
+                        CardBrand.diners,
+                      ],
                       onPressed: c.openCard,
                       attachedBelow: c.discountsOffered,
                     ),

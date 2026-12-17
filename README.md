@@ -7,8 +7,7 @@ choosing a payment method to a receipt, on Android and iOS.
 ## Features
 
 - **Cards**: built-in card form with brand detection, or the gateway's hosted
-  card page, depending on what is enabled for your merchant account. With both
-  the hosted page and American Express enabled, each has its own row.
+  card page, depending on what is enabled for your merchant account.
 - **3-D Secure**: the bank's verification page opens inside the sheet.
 - **Wallets**: FriMi and Qplus, approved in the customer's wallet app.
 - **Card discounts**: eligible bank offers are shown and applied automatically.

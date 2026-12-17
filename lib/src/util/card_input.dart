@@ -5,7 +5,7 @@ enum CardBrand {
   visa('VISA'),
   mastercard('Mastercard'),
   amex('AMEX'),
-  diners('Diners'),
+  diners('Diners Club'),
   discover('Discover');
 
   const CardBrand(this.label);
