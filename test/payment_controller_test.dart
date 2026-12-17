@@ -92,6 +92,77 @@ void main() {
       });
     });
 
+    group('PAYCORP with NTB-AMEX', () {
+      const keys = ['PAYCROP', 'NTB-AMEX-LKR'];
+
+      test('the Visa or Mastercard row opens the hosted page', () {
+        fakeAsync((async) {
+          final c = make(keys)..init();
+          async.flushMicrotasks();
+          c.openHostedCard();
+          async.elapse(const Duration(seconds: 1));
+          expect(c.step, PaymentStep.hosted);
+          c.dispose();
+        });
+      });
+
+      test('the Amex row pays on the own form', () {
+        fakeAsync((async) {
+          final c = make(keys)..init();
+          async.flushMicrotasks();
+          c.openCard();
+          expect(c.step, PaymentStep.card);
+          c
+            ..setCardNumber('3782 822463 10005')
+            ..setExpiry('12 / 40')
+            ..setCvv('1234')
+            ..setHolderName('Nimal Perera')
+            ..submitCard();
+          expect(c.step, PaymentStep.processing);
+          c.dispose();
+        });
+      });
+
+      test('a Visa on the Amex form is sent back to the options', () {
+        fakeAsync((async) {
+          final c = make(keys)..init();
+          async.flushMicrotasks();
+          _fillCard(c);
+          c.submitCard();
+          expect(c.step, PaymentStep.failed);
+          expect(c.failureTitle, 'Use the Visa or Mastercard option');
+          expect(c.recoverableFailure, isTrue);
+          expect(c.retryStep, PaymentStep.methods);
+          c.dispose();
+        });
+      });
+
+      test('offers no discounts', () {
+        fakeAsync((async) {
+          final c = PaymentController(
+            request: _request,
+            config: OnepayConfig(
+              client: FakeOnepayClient(providerKeys: keys, cardDiscounts: true),
+            ),
+          )..init();
+          async.elapse(const Duration(seconds: 5));
+          expect(c.methodsReady, isTrue);
+          expect(c.discountsOffered, isFalse);
+          c.dispose();
+        });
+      });
+
+      test('other merchants have no second card row', () {
+        fakeAsync((async) {
+          final c = make(['PAYCORP'])..init();
+          async.flushMicrotasks();
+          c.openHostedCard();
+          expect(c.step, PaymentStep.methods);
+          c.dispose();
+        });
+      });
+    });
+
     group('hosted card page request', () {
       PaymentController makeHosted(FakeOnepayClient client) =>
           PaymentController(

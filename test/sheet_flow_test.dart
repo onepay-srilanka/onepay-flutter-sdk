@@ -591,6 +591,32 @@ void main() {
     await f;
   });
 
+  testWidgets('PAYCORP with NTB-AMEX shows two card rows', (tester) async {
+    late Future<PaymentResult> f;
+    await _open(
+      tester,
+      client: FakeOnepayClient(providerKeys: ['PAYCROP', 'NTB-AMEX-LKR']),
+      native: false,
+      onFuture: (v) => f = v,
+    );
+    expect(find.text('Visa or Mastercard'), findsOneWidget);
+    expect(find.text('American Express'), findsOneWidget);
+    expect(find.text('Debit or credit card'), findsOneWidget); // the subtitle
+
+    await tester.tap(find.text('American Express'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(find.text('Card details'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.tap(find.bySemanticsLabel('Close payment sheet'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await f;
+  });
+
   testWidgets('says so when no enabled method is supported', (tester) async {
     late Future<PaymentResult> f;
     await _open(

@@ -44,6 +44,18 @@ void main() {
     expect(_resolve(['PAYCORP', 'FRIMI']).wallets, [WalletProvider.frimi]);
   });
 
+  test('PAYCORP with NTB-AMEX splits the card row', () {
+    final m = _resolve(['PAYCROP', 'FRIMI', 'NTB-AMEX-LKR', 'Q-PLUS']);
+    expect(m.splitCard, isTrue);
+    expect(m.cardFlow, CardFlow.own);
+  });
+
+  test('the card row is not split without both of them', () {
+    expect(_resolve(['PAYCORP']).splitCard, isFalse);
+    expect(_resolve(['NTB-AMEX']).splitCard, isFalse);
+    expect(_resolve(['PAYCORP', 'MASTERCARD', 'NTB-AMEX']).splitCard, isFalse);
+  });
+
   test('matching ignores case and surrounding spaces', () {
     final m = _resolve([' mastercard ', 'q-plus']);
     expect(m.cardFlow, CardFlow.own);

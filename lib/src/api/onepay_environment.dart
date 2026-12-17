@@ -17,7 +17,7 @@ enum OnepayEnvironment {
   production(
     checkoutBaseUrl: 'https://api.onepay.lk/v3',
     merchantBaseUrl: 'https://onepay-merchant.onepayapi.lk/v3/gateway',
-    sdkBaseUrl: 'https://plugin-be.onepay.lk//api/v1/sdk',
+    sdkBaseUrl: 'https://plugin-be-v2.onepay.lk/api/v1/sdk',
     cardEncryptionPublicKey: _publicKey,
     frimiAvailable: true,
   );

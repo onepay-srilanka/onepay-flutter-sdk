@@ -559,7 +559,7 @@ void main() {
       );
       expect(
         OnepayEnvironment.production.sdkUri('/card/charge/').host,
-        'plugin-be.onepay.lk',
+        'plugin-be-v2.onepay.lk',
       );
     });
 

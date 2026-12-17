@@ -93,12 +93,25 @@ class MethodsScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  MethodRow(
-                    title: 'Debit or credit card',
-                    subtitle: 'Visa, Mastercard, Amex, Discover, Diners',
-                    onPressed: c.openCard,
-                    attachedBelow: c.discountsOffered,
-                  ),
+                  if (methods.splitCard) ...[
+                    MethodRow(
+                      title: 'Visa or Mastercard',
+                      subtitle: 'Debit or credit card',
+                      onPressed: c.openHostedCard,
+                    ),
+                    const SizedBox(height: 10),
+                    MethodRow(
+                      title: 'American Express',
+                      subtitle: 'Amex, Discover, Diners',
+                      onPressed: c.openCard,
+                    ),
+                  ] else
+                    MethodRow(
+                      title: 'Debit or credit card',
+                      subtitle: 'Visa, Mastercard, Amex, Discover, Diners',
+                      onPressed: c.openCard,
+                      attachedBelow: c.discountsOffered,
+                    ),
                   if (c.discountsOffered)
                     DiscountsLink(
                       attached: true,

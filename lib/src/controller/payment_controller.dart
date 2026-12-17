@@ -483,6 +483,13 @@ class PaymentController extends ChangeNotifier {
     }
   }
 
+  /// The "Visa or Mastercard" row, shown next to the Amex one (see
+  /// [PaymentMethods.splitCard]).
+  Future<void> openHostedCard() async {
+    if (!_methods.splitCard) return;
+    await _startHostedCard();
+  }
+
   /// Back to the payment options. A discount belongs to the card path, so it is
   /// removed first: wallets and Google Pay always charge the full amount.
   Future<void> goToMethods() => _withoutDiscount(() {
@@ -547,10 +554,12 @@ class PaymentController extends ChangeNotifier {
       formatPercent(_applied?.percentage ?? _offer?.percentage ?? 0);
 
   /// PAYCORP checkouts are never eligible: the card is typed on the provider's
-  /// page, where it cannot be matched to the offer.
+  /// page, where it cannot be matched to the offer. That includes merchants
+  /// with two card rows.
   bool get _eligibleForDiscount =>
       (_options?.eligibleForDiscount ?? false) &&
-      _methods.cardFlow == CardFlow.own;
+      _methods.cardFlow == CardFlow.own &&
+      !_methods.splitCard;
 
   /// Whether to show the way to the discounts; not once the list came back
   /// empty.
@@ -841,6 +850,18 @@ class PaymentController extends ChangeNotifier {
     if (tx == null) return;
     final route = CardRoute.forNumber(digits);
     final providerId = _methods.providerIdFor(route.gatewayType);
+    if (providerId == null && _methods.splitCard) {
+      // A Visa or Mastercard on the Amex form; its own row takes it.
+      _fail(
+        title: 'Use the Visa or Mastercard option',
+        message:
+            'Visa and Mastercard are paid on a separate page. Choose "Visa or '
+            'Mastercard" in the payment options. No money was taken.',
+        code: 'card_not_accepted',
+        recoverable: true,
+      );
+      return;
+    }
     if (providerId == null) {
       // The merchant has no gateway for this card; say so before sending it.
       _fail(

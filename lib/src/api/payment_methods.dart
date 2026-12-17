@@ -26,10 +26,16 @@ class PaymentMethods {
     required this.wallets,
     required this.googlePay,
     this.ownCardProviders = const {},
+    this.splitCard = false,
   });
 
   /// Null when no card provider is enabled (the card row is hidden).
   final CardFlow? cardFlow;
+
+  /// Two card rows are shown: Visa and Mastercard on the provider's hosted
+  /// page (`PAYCORP`), every other card on the sheet's own form (`NTB-AMEX`).
+  /// [cardFlow] is [CardFlow.own] then.
+  final bool splitCard;
 
   /// Wallet tiles to show, in the order of the host's configured wallets.
   final List<WalletProvider> wallets;
@@ -51,8 +57,8 @@ class PaymentMethods {
 
   bool get isEmpty => cardFlow == null && wallets.isEmpty && !googlePay;
 
-  /// Keys that use the sheet's own card form. A merchant gets these or a
-  /// [hostedCardKeys] entry, not both.
+  /// Keys that use the sheet's own card form. A merchant may also have a
+  /// [hostedCardKeys] entry, see [splitCard].
   static const ownCardKeys = ['MASTERCARD', 'NTB-AMEX'];
 
   /// Keys that open the provider's hosted card page. `PAYCROP` is accepted as
@@ -79,8 +85,15 @@ class PaymentMethods {
             ? CardFlow.hosted
             : null;
 
+    // With MASTERCARD the own form takes Visa and Mastercard itself.
+    final split =
+        anyContains(hostedCardKeys) &&
+        anyContains(const ['NTB-AMEX']) &&
+        !anyContains(const ['MASTERCARD']);
+
     return PaymentMethods(
       cardFlow: card,
+      splitCard: split,
       ownCardProviders: {
         for (final g in ownCardKeys)
           for (final k in keys)
