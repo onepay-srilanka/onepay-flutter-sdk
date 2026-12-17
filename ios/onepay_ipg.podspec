@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'onepay_ipg'
-  s.version          = '1.1.2'
+  s.version          = '1.2.0'
   s.summary          = 'Payment sheet for Onepay Internet Payment Gateway Sri Lanka'
   s.description      = <<-DESC
 Flutter payment sheet for Onepay Internet Payment Gateway Sri Lanka.

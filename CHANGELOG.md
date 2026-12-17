@@ -5,12 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 1.2.0 - 2026-12-17
 
 ### Changed
 
 - The card options show card network logos instead of a list of names, and
   Diners is now called "Diners Club".
+- Production payments now use Onepay's new service address. Update to this
+  version to keep taking card and wallet payments.
 
 ### Fixed
 
